@@ -227,3 +227,37 @@ body:not(.touch) #modRow { bottom: calc(46px + var(--sa-b)) }
   #modRow { bottom: calc(202px + var(--sa-b)) } .mbtn { height: 36px; width: 46px }
   #classInfo { font-size: 10px } .ovl .card { padding: 10px 12px }
 }
+
+/* ---------- milestone 4: open world ---------- */
+#navTxt { font-size: 10px; color: var(--warn); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#navTxt:empty { display: none }
+#cruiseInd { position: absolute; left: 50%; bottom: calc(108px + var(--sa-b)); transform: translateX(-50%); font-size: 13px; font-weight: 700; letter-spacing: .16em;
+  color: var(--hud); text-shadow: 0 0 10px rgba(143, 233, 255, .8); white-space: nowrap }
+#cruiseInd.spool { color: var(--warn); animation: blink .6s steps(2) infinite }
+#cruiseInd.cool { color: var(--hud-dim); font-size: 10px }
+body.cruising #reticle, body.cruising #guns { opacity: .25 }
+#btnAct { display: none; left: 50%; bottom: calc(140px + var(--sa-b)); transform: translateX(-50%); width: auto; min-width: 150px; height: 44px; border-radius: 22px; padding: 0 18px;
+  border-color: var(--eng); color: var(--eng); font-size: 13px; letter-spacing: .2em; background: rgba(6, 30, 18, .75); overflow: hidden; pointer-events: auto }
+#btnAct i { position: absolute; left: 0; bottom: 0; height: 4px; width: var(--p, 0%); background: var(--eng) }
+#btnAct span { position: relative }
+#jumpFx { position: fixed; inset: 0; opacity: 0; pointer-events: none; transition: opacity .25s;
+  background: radial-gradient(circle at center, rgba(255,255,255,.95), rgba(120,200,255,.85) 30%, rgba(20,40,90,.95) 70%, #000 100%) }
+#jumpFx.on { opacity: 1 }
+#btnCruise { width: 54px; height: 54px; border-radius: 12px; left: calc(31vw + var(--sa-l)); bottom: calc(148px + var(--sa-b)); font-size: 9px; color: var(--hud); border-color: var(--hud) }
+body.cruising #btnCruise { background: rgba(143, 233, 255, .3) }
+.marker.enc { color: var(--warn) } .marker.enc .box { border-radius: 50%; border-style: dashed }
+.marker.ally { color: var(--eng) } .marker.ally .hp { display: block }
+.marker.nav { color: #fff } .marker.nav .box { border: 2px solid #fff; transform: rotate(45deg) }
+.marker.elite { color: #ff3bd0 } .marker.elite .box { border-width: 2px }
+#modeRow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px }
+.ovl .mode { position: static; margin: 0; width: auto; height: auto; padding: 6px 8px; text-align: left; background: rgba(143, 233, 255, .05); border: 1.5px solid var(--line);
+  color: #b5dbe6; font-size: 9px; font-weight: 400; letter-spacing: 0; border-radius: 6px }
+.ovl .mode b { display: block; font-size: 11px; letter-spacing: .14em; color: #dff9ff; margin-bottom: 2px }
+.ovl .mode.sel { border-color: var(--warn); background: rgba(255, 207, 74, .1) } .ovl .mode.sel b { color: var(--warn) }
+.mapCard { max-width: 1000px !important; height: 92vh; display: flex; flex-direction: column; padding: 8px !important }
+.mapHead { display: flex; align-items: center; gap: 10px; font-size: 10px; color: #b5dbe6; margin-bottom: 6px }
+.mapHead b { color: #dff9ff; letter-spacing: .2em; font-size: 12px }
+.mapHead span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ovl .mapHead button { position: static; width: auto; height: 30px; margin: 0; padding: 0 14px; font-size: 11px; letter-spacing: .14em }
+#mapCanvas { flex: 1; width: 100%; min-height: 0; touch-action: none; border: 1px solid var(--line); border-radius: 4px; background: rgba(0, 6, 14, .6) }
+@media (max-height: 420px) { #btnCruise { bottom: calc(136px + var(--sa-b)); width: 50px; height: 50px } #cruiseInd { bottom: calc(96px + var(--sa-b)) } #btnAct { bottom: calc(120px + var(--sa-b)) } }

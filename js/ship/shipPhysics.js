@@ -22,15 +22,16 @@ export class ShipController {
     this.vel.copy(this.fwd).multiplyScalar(this.bp.maxSpeed * speedFrac);
     this.euler.set(0, yaw, 0); this.obj.quaternion.setFromEuler(this.euler); this.obj.updateMatrixWorld(true);
   }
-  update(dt, cmd, power, mods) {
+  update(dt, cmd, power, mods, cruise = null) {
+    const cruiseOn = cruise && cruise.state === 'on', spooling = cruise && cruise.state === 'spool';
     const bp = this.bp, burn = power.oc === 'eng' ? bp.burnMul : 1;
     const eng = power.m.eng * (mods ? mods.speed : 1), turn = mods ? mods.turn : 1, anchored = mods && mods.anchored;
     this.burning = burn > 1;
-    const thrIn = anchored ? 0 : this.burning ? Math.max(cmd.thrust, 1) : cmd.thrust;
+    const thrIn = anchored ? 0 : (this.burning || spooling || cruiseOn) ? Math.max(cmd.thrust, 1) : cmd.thrust;
     this.throttle = approach(this.throttle, thrIn, bp.throttleSpool * dt * (this.burning ? 3 : 1));
     this.lift = approach(this.lift, anchored ? 0 : cmd.lift, bp.liftSpool * dt);
 
-    const yawTarget = -cmd.yaw * bp.yawMax * power.m.eng * turn * (this.burning ? 0.6 : 1);
+    const yawTarget = -cmd.yaw * bp.yawMax * power.m.eng * turn * (this.burning ? 0.6 : 1) * (cruiseOn ? 1.4 : 1);
     this.yawRate = damp(this.yawRate, yawTarget, bp.yawResponse, dt);
     this.yaw += this.yawRate * dt;
 
@@ -53,11 +54,15 @@ export class ShipController {
     vr -= vr * bp.lateralDrag * dt;
     vu += this.lift * bp.liftAccel * eng * dt;
     vu -= vu * (bp.liftAccel / bp.liftMax) * dt;
+    if (cruiseOn) {           // quantum cruise: locked to the nose, drift bled off, autopilot climb
+      vf = cruise.speed; vr *= Math.max(0, 1 - 3 * dt);
+      vu += (cruise.climb - vu) * Math.min(1, 2 * dt);
+    }
     this.vel.copy(this.fwd).multiplyScalar(vf).addScaledVector(this.right, vr).addScaledVector(this.up, vu);
     if (anchored) this.vel.multiplyScalar(Math.max(0, 1 - 1.2 * dt)); // anchor thrusters hold position
     this.pos.addScaledVector(this.vel, dt);
 
-    const spdFrac = clamp(Math.abs(vf) / bp.maxSpeed, 0, 1);
+    const spdFrac = clamp(Math.abs(vf) / bp.maxSpeed, 0, 1); this.cruising = cruiseOn;
     this.roll = damp(this.roll, this.yawRate * bp.bankFactor * (0.35 + 0.65 * spdFrac), 0.9, dt);
     this.visPitch = damp(this.visPitch, this.lift * 0.05 + (this.burning ? -0.02 : 0), 0.8, dt);
     this.euler.set(this.pitch + this.visPitch, this.yaw, this.roll);

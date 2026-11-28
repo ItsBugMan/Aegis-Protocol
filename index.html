@@ -56,6 +56,7 @@
     <div id="rowTorp"><div class="kv"><span id="torpLbl">TORPEDO</span><span id="torpTxt">READY</span></div>
     <div class="bar mini" id="torpBar"><i style="transform:scaleX(1)"></i></div></div>
     <div id="fxLine"></div>
+    <div id="navTxt"></div>
     <div class="kv wave"><span id="waveTxt">WAVE 1</span><span id="scoreTxt">0</span></div>
   </div>
 
@@ -76,9 +77,14 @@
     </div>
   </div>
   <div id="mslWarn">⚠ MISSILE WARNING</div>
+  <div id="cruiseInd"></div>
+  <button class="btn" id="btnAct" style="display:none"><span id="actLbl">DOCK</span><i></i></button>
+  <div id="jumpFx"></div>
 
   <div id="topRight">
     <button class="tbtn" id="resBtn">RES</button>
+    <button class="tbtn" id="mapBtn">MAP</button>
+    <button class="tbtn" id="navBtn">NAV</button>
     <button class="tbtn" id="alignBtn">PITCH:LVL</button>
     <button class="tbtn" id="dbgBtn">DBG</button>
     <button class="tbtn" id="helpBtn">?</button>
@@ -102,6 +108,7 @@
   <!-- touch controls -->
   <div id="joyHint" class="touch-only"><span>MOVE</span></div>
   <div id="joyBase" class="touch-only"><div id="joyKnob"></div></div>
+  <button class="btn" id="btnCruise">CRUISE</button>
   <button class="btn" id="btnUp">UP</button>
   <button class="btn" id="btnDn">DOWN</button>
   <button class="btn" id="btnFire">FIRE</button>
@@ -126,7 +133,11 @@
 <div id="overlay" class="ovl">
   <div class="card panel">
     <h1>AEGIS PROTOCOL</h1>
-    <h2>MILESTONE 3 · CHOOSE YOUR WARSHIP</h2>
+    <h2>MILESTONE 4 · CHOOSE YOUR WARSHIP AND MODE</h2>
+    <div id="modeRow">
+      <button class="mode sel" data-mode="open"><b>OPEN WORLD</b><span id="modeOpenSub">Explore four sectors, take on encounters, earn credits.</span></button>
+      <button class="mode" data-mode="survival"><b>WAVE SURVIVAL</b><span>Hold the line against endless Red Talon waves.</span></button>
+    </div>
     <div id="classGrid"></div>
     <div id="classInfo"></div>
     <details id="controls">
@@ -139,6 +150,7 @@
           FIRE: main guns · BRDSD: broadside<br>
           TORP: guided launcher at your lock<br>
           Four module buttons (above the power row)<br>
+          CRUISE: cruise drive · MAP / NAV (top right) · context button: dock / salvage<br>
           LOCK: cycle targets · ZOOM: tactical zoom<br>
           WEP / SHD / ENG: route power, tap again to overcharge · BAL: rebalance
         </div>
@@ -148,6 +160,7 @@
           Mouse: look (click to lock the pointer, Esc to release)<br>
           Left click: fire · Right click or X: broadside<br>
           G: launcher · Q / E / R / F: modules<br>
+          B: cruise drive · M: map · N: next nav target · H: dock / salvage<br>
           Tab: cycle lock · Z: zoom · Wheel: distance<br>
           1 / 2 / 3: route power, again to overcharge · 4: balance<br>
           T: pitch mode · F3 or P: debug
@@ -166,6 +179,12 @@
     <h2>THE RED TALON HOLDS THE SECTOR</h2>
     <p id="goStats"></p>
     <div class="btnRow"><button id="relaunch">RELAUNCH</button><button id="changeShip">CHANGE SHIP</button></div>
+  </div>
+</div>
+<div id="mapOverlay" class="ovl" style="display:none">
+  <div class="card panel mapCard">
+    <div class="mapHead"><b>SECTOR MAP</b><span id="mapInfo"></span><button id="mapClose">CLOSE</button></div>
+    <canvas id="mapCanvas"></canvas>
   </div>
 </div>
 <div id="err"></div>

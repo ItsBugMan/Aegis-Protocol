@@ -1,0 +1,137 @@
+import * as THREE from 'three';
+import { clamp, lerp, canvasTex } from '../core/utils.js';
+
+const PALETTES = {
+  amber: [[0, [120, 85, 65]], [0.15, [205, 165, 120]], [0.3, [160, 100, 70]], [0.45, [232, 208, 168]], [0.55, [190, 140, 100]], [0.7, [150, 110, 90]], [0.85, [214, 172, 122]], [1, [110, 80, 64]]],
+  storm: [[0, [70, 40, 110]], [0.18, [150, 80, 160]], [0.32, [230, 150, 110]], [0.45, [110, 60, 150]], [0.58, [240, 190, 150]], [0.72, [130, 70, 140]], [0.86, [200, 110, 120]], [1, [60, 30, 90]]],
+  ice: [[0, [170, 200, 225]], [0.2, [215, 232, 245]], [0.4, [150, 185, 215]], [0.55, [230, 240, 250]], [0.7, [175, 205, 230]], [0.85, [205, 225, 242]], [1, [160, 190, 220]]],
+  pale: [[0, [190, 200, 210]], [0.5, [230, 235, 240]], [1, [170, 180, 195]]],
+};
+
+function palAt(pal, t) {
+  t = clamp(t, 0, 1);
+  for (let i = 1; i < pal.length; i++) if (t <= pal[i][0]) {
+    const a = pal[i - 1], b = pal[i], k = (t - a[0]) / (b[0] - a[0]);
+    return [lerp(a[1][0], b[1][0], k), lerp(a[1][1], b[1][1], k), lerp(a[1][2], b[1][2], k)];
+  }
+  return pal[pal.length - 1][1];
+}
+
+/** Banded gas / ice giant texture. */
+function bandedTexture(palette, R, storms = 1, contrast = 0.14) {
+  const pal = PALETTES[palette] || PALETTES.amber;
+  const p1 = R() * 6, p2 = R() * 6;
+  const spots = Array.from({ length: storms }, () => ({ u: R(), v: 0.3 + R() * 0.4, s: 0.6 + R() * 0.8 }));
+  return canvasTex(1024, 512, (g, w, h) => {
+    const img = g.createImageData(w, h), d = img.data, TAU = Math.PI * 2;
+    for (let y = 0; y < h; y++) {
+      const lat = y / h;
+      for (let x = 0; x < w; x++) {
+        const u = x / w;
+        const t = lat + Math.sin(u * TAU * 3 + lat * 22 + p1) * 0.012 + Math.sin(u * TAU * 7 + lat * 47 + p2) * 0.006 + Math.sin(u * TAU * 13 - lat * 90) * 0.003;
+        const c = palAt(pal, t), f = 1 - contrast + contrast * Math.sin(t * 140) * Math.sin(t * 37 + 1);
+        let st = 0;
+        for (const sp of spots) {
+          let du = u - sp.u; du -= Math.round(du);
+          const dx = du * 2.2 / sp.s, dy = (lat - sp.v) * 6 / sp.s, sd = dx * dx + dy * dy;
+          if (sd < 1) st = Math.max(st, (1 - sd) * 0.6);
+        }
+        const i = (y * w + x) * 4;
+        d[i] = clamp(c[0] * f + st * 70, 0, 255); d[i + 1] = clamp(c[1] * f - st * 20, 0, 255); d[i + 2] = clamp(c[2] * f - st * 30, 0, 255); d[i + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  });
+}
+
+/** Cratered rock texture. */
+function rockTexture(palette, R) {
+  const base = palette === 'dark' ? '#3e3732' : '#8a8580';
+  return canvasTex(512, 256, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 420; i++) {
+      const r = Math.pow(R(), 3) * 26 + 1;
+      g.fillStyle = `rgba(${R() < 0.5 ? '30,28,26' : '200,195,190'},${0.08 + R() * 0.2})`;
+      g.beginPath(); g.arc(R() * w, R() * h, r, 0, 7); g.fill();
+    }
+  });
+}
+
+/** Molten world: dark crust colour map + glowing crack emissive map. */
+function lavaTextures(R) {
+  const cracks = [];
+  for (let i = 0; i < 90; i++) {
+    let x = R() * 1024, y = 40 + R() * 432; const pts = [[x, y]];
+    for (let k = 0; k < 12; k++) { x += (R() - 0.5) * 60; y += (R() - 0.5) * 30; pts.push([x, y]); }
+    cracks.push({ pts, w: 1 + R() * 3 });
+  }
+  const draw = (g, stroke, fill) => {
+    g.fillStyle = fill; g.fillRect(0, 0, 1024, 512);
+    for (const c of cracks) {
+      g.strokeStyle = stroke; g.lineWidth = c.w; g.beginPath();
+      c.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
+    }
+  };
+  const map = canvasTex(1024, 512, (g) => {
+    draw(g, '#ff8a2a', '#2a1a14');
+    for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(${R() < 0.5 ? '10,6,4' : '80,50,36'},${0.15 + R() * 0.2})`; g.beginPath(); g.arc(R() * 1024, R() * 512, 2 + R() * 20, 0, 7); g.fill(); }
+  });
+  const emissive = canvasTex(1024, 512, (g) => {
+    draw(g, '#ff6a10', '#000000');
+    g.filter = 'blur(3px)'; g.globalAlpha = 0.6; g.drawImage(g.canvas, 0, 0); g.filter = 'none'; g.globalAlpha = 1;
+  });
+  return { map, emissive };
+}
+
+function atmosphere(radius, color, sunDir) {
+  return new THREE.Mesh(new THREE.SphereGeometry(radius * 1.04, 64, 40), new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(color[0], color[1], color[2]) }, uSun: { value: sunDir } },
+    vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `uniform vec3 uColor; uniform vec3 uSun; varying vec3 vN; varying vec3 vW;
+      void main(){ vec3 v=normalize(cameraPosition-vW); float rim=1.0-max(dot(vN,v),0.0); float a=pow(rim,3.5)*1.5;
+      float l=clamp(dot(vN,uSun)*0.9+0.3,0.0,1.0); gl_FragColor=vec4(uColor,a*l); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+}
+
+function rings(radius, R, tint) {
+  const inner = radius * 1.4, outer = radius * 2.35;
+  const rg = new THREE.RingGeometry(inner, outer, 180, 1);
+  const p = rg.attributes.position, uv = rg.attributes.uv;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.hypot(p.getX(i), p.getY(i)) - inner) / (outer - inner), 0.5);
+  const gap = 0.35 + R() * 0.2;
+  const tex = canvasTex(1024, 4, (g, w, h) => {
+    for (let x = 0; x < w; x++) {
+      const t = x / w; let a = 0.35 + 0.35 * Math.sin(t * 60) * Math.sin(t * 13 + 1) + (R() - 0.5) * 0.35;
+      if (t > gap && t < gap + 0.05) a *= 0.08; if (t < 0.04 || t > 0.97) a *= 0.3;
+      const c = 180 + 50 * Math.sin(t * 9);
+      g.fillStyle = `rgba(${(c * tint[0]) | 0},${(c * tint[1]) | 0},${(c * tint[2]) | 0},${clamp(a, 0, 0.95)})`; g.fillRect(x, 0, 1, h);
+    }
+  });
+  const ring = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 1, metalness: 0 }));
+  ring.rotation.x = -Math.PI / 2 + 0.25 + R() * 0.2; ring.rotation.y = R() * 0.4 - 0.2;
+  return ring;
+}
+
+/** Build a planet group from a sector planet definition. Returns { group, body }. */
+export function buildPlanet(def, R, sunDir) {
+  const group = new THREE.Group(); group.position.fromArray(def.pos);
+  let mat;
+  if (def.type === 'lava') {
+    const { map, emissive } = lavaTextures(R);
+    mat = new THREE.MeshStandardMaterial({ map, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: 0.9 });
+  } else if (def.type === 'rock') {
+    mat = new THREE.MeshStandardMaterial({ map: rockTexture(def.palette, R), roughness: 0.95 });
+  } else {
+    const tex = bandedTexture(def.palette, R, def.type === 'gas' ? 1 + ((R() * 2) | 0) : 0, def.type === 'ice' ? 0.06 : 0.14);
+    tex.anisotropy = 4;
+    mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0 });
+  }
+  const seg = def.radius > 4000 ? 72 : 40;
+  const body = new THREE.Mesh(new THREE.SphereGeometry(def.radius, seg, Math.round(seg * 0.66)), mat);
+  body.rotation.z = 0.25 * (R() - 0.3);
+  group.add(body);
+  if (def.atmo) group.add(atmosphere(def.radius, def.atmo, sunDir));
+  if (def.rings) group.add(rings(def.radius, R, def.type === 'ice' ? [0.85, 0.95, 1.05] : [1, 0.88, 0.74]));
+  return { group, body };
+}

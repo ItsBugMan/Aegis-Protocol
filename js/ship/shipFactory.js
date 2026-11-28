@@ -326,5 +326,36 @@ export function buildTactical(mats, faction) {
   };
 }
 
-const BUILDERS = { dreadnought: buildDreadnought, destroyer: buildDestroyer, corvette: buildCorvette, artillery: buildArtillery, tactical: buildTactical };
+/* ------------------------------------------------------------------ */
+export function buildFreighter(mats, faction) {
+  const root = new THREE.Group(); root.name = 'Freighter';
+  const { P, put } = kit();
+  put('hull', B(6, 6, 120), 0, 0, 0);                         // spine
+  put('hull', B(18, 14, 18), 0, 2, -66);                      // bow module
+  put('armor', frustum(4, 9, 10, 0.78), 0, 2, -80);
+  put('window', B(14.4, 1, 0.3), 0, 6, -75.2);
+  put('hull', B(10, 6, 8), 0, 12, -64);
+  const crateCols = ['accent', 'armor', 'hull'];
+  for (let i = 0; i < 6; i++) {                               // cargo containers
+    const z = -46 + i * 16;
+    for (const [x, y] of [[-8, 5], [8, 5], [-8, -6], [8, -6]]) {
+      if (R() < 0.15) continue;
+      put(crateCols[(R() * 3) | 0], B(13, 9.5, 14), x, y, z);
+    }
+  }
+  put('hull', B(24, 18, 20), 0, 0, 62);                       // engine block
+  put('armor', B(26, 3, 22), 0, 10, 62);
+  const nozzles = [[-7, 3, 4.5], [7, 3, 4.5], [-7, -5, 4.5], [7, -5, 4.5]];
+  addNozzles(put, nozzles, 74.5);
+  finalize(root, P, mats);
+  return {
+    root, primary: [], broadside: [], launchers: [],
+    engineSprites: addEngineSprites(root, nozzles, 77),
+    lights: addLights(root, [[-15, 5, -60, 5], [15, 5, -60, 5], [0, 16, -64, 5], [0, 10, 72, 5]], faction.lights),
+    nozzleLocal: nozzles.map(([x, y]) => new THREE.Vector3(x, y, 78)),
+    prowLocal: new THREE.Vector3(0, 0, -86),
+  };
+}
+
+const BUILDERS = { freighter: buildFreighter, dreadnought: buildDreadnought, destroyer: buildDestroyer, corvette: buildCorvette, artillery: buildArtillery, tactical: buildTactical };
 export function buildShipModel(modelId, mats, faction) { return BUILDERS[modelId](mats, faction); }

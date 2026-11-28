@@ -26,6 +26,17 @@ export class AIController {
   }
   setState(s) { this.state = s; this.stateT = 0; }
 
+  /** Non-combatants run from the nearest threat at full throttle and route power to engines/shields. */
+  flee(dt, tgt, dist) {
+    const s = this.ship, c = this.cmd;
+    const desiredYaw = Math.atan2(_to.x, _to.z) + 0.4 * this.orbit;
+    c.yaw = clamp(-wrapAngle(desiredYaw - s.physics.yaw) * 2, -1, 1);
+    c.thrust = 1; c.lift = clamp((s.pos.y - tgt.pos.y) / 300, -0.5, 0.5);
+    c.aimPoint.copy(tgt.pos); c.aimDir.copy(_to).normalize();
+    this.routeT -= dt;
+    if (this.routeT <= 0) { this.routeT = 3; const want = dist < 1200 ? 'shd' : 'eng'; if (s.power.focus !== want) s.power.route(want); }
+    return c;
+  }
   update(dt) {
     const s = this.ship, p = this.p, c = this.cmd;
     this.stateT += dt; this.retreatCd -= dt;
@@ -35,6 +46,7 @@ export class AIController {
 
     _to.subVectors(tgt.pos, s.pos);
     const dist = _to.length() || 1;
+    if (p.style === 'civilian') return this.flee(dt, tgt, dist);
     const minShield = s.shields.minFrac();
 
     // ---- state transitions

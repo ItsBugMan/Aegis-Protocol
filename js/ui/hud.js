@@ -67,6 +67,7 @@ export class HUD {
     this.markerEls = [];
     this.el.title = $('shipTitle'); this.el.fxLine = $('fxLine');
     this.el.rowBrd = $('rowBrd'); this.el.rowTorp = $('rowTorp'); this.el.torpLbl = $('torpLbl');
+    this.el.cruise = $('cruiseInd'); this.el.nav = $('navTxt'); this.el.act = $('btnAct'); this.el.actLbl = $('actLbl');
     this.mods = [...document.querySelectorAll('.mbtn')].map((b) => ({ b, n: b.querySelector('.n'), cd: b.querySelector('.cdv') }));
   }
   /** Configure class-specific HUD parts for a (new) player ship. */
@@ -134,7 +135,7 @@ export class HUD {
         sx = W / 2 + Math.cos(a) * k; sy = H / 2 - Math.sin(a) * k;
         m.arr.style.transform = `rotate(${(-a).toFixed(3)}rad)`;
       }
-      const cls = `marker ${it.cls}${on ? '' : ' off'}${it.lock ? ' lock' : ''}${it.ship && it.ship.mods.marked ? ' marked' : ''}${it.ship && it.ship.mods.disrupted ? ' jammed' : ''}`;
+      const cls = `marker ${it.cls}${on ? '' : ' off'}${it.lock ? ' lock' : ''}${it.nav ? ' nav' : ''}${it.ship && it.ship.elite ? ' elite' : ''}${it.ship && it.ship.mods.marked ? ' marked' : ''}${it.ship && it.ship.mods.disrupted ? ' jammed' : ''}`;
       if (cls !== m.cls) { m.d.className = cls; m.cls = cls; }
       if (!m.shown) { m.d.style.display = 'block'; m.shown = true; }
       m.d.style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px)`;
@@ -172,6 +173,13 @@ export class HUD {
     this.playerDiag.set(player.shields, player.hullFrac, dt);
     const lock = G.lock;
     this.updateModules(player);
+    // context action (dock / salvage)
+    const act = this.el.act;
+    if (G.action) {
+      act.style.display = 'flex';
+      if (this.actLbl !== G.action.label) { this.actLbl = G.action.label; this.el.actLbl.textContent = G.action.label; }
+      act.style.setProperty('--p', ((G.action.progress || 0) * 100).toFixed(0) + '%');
+    } else if (act.style.display !== 'none') { act.style.display = 'none'; this.actLbl = null; }
     this.el.tgt.style.display = lock ? 'block' : 'none';
     if (lock) { this.targetDiag.set(lock.shields, lock.hullFrac, dt); this.el.tHullI.style.transform = `scaleX(${lock.hullFrac.toFixed(3)})`; }
 
@@ -202,8 +210,21 @@ export class HUD {
     const labels = []; for (const id of player.effects.keys()) labels.push(EFFECTS[id].label);
     this.el.fxLine.textContent = labels.join(' · ');
     this.el.hullTxt.textContent = `${Math.round(player.hullFrac * 100)}%`;
-    this.el.wave.textContent = director.statusText;
-    this.el.score.textContent = `${G.score} · ${G.kills} kills`;
+    this.el.wave.textContent = G.modeText;
+    this.el.score.textContent = G.mode === 'open' ? `${G.credits.toLocaleString()} CR` : `${G.score} · ${G.kills} kills`;
+    // cruise drive
+    const cr = player.cruise, ce = this.el.cruise;
+    let ctext = '', ccls = '';
+    if (cr.state === 'spool') { ctext = `CRUISE SPOOLING ${cr.t.toFixed(1)}s`; ccls = 'spool'; }
+    else if (cr.state === 'on') { ctext = `CRUISE ${Math.round(ph.speed * mpu).toLocaleString()} m/s${G.autopilot ? ' · AUTOPILOT' : ''}`; ccls = 'on'; }
+    else if (cr.state === 'cooldown') { ctext = `CRUISE COOLING ${cr.t.toFixed(0)}s`; ccls = 'cool'; }
+    ce.textContent = ctext; ce.className = ccls;
+    // nav
+    if (G.nav) {
+      const d = player.pos.distanceTo(G.nav.pos), sp = Math.max(ph.speed, 1);
+      const eta = d / sp, etaTxt = eta > 5999 ? '—' : eta >= 60 ? `${Math.floor(eta / 60)}m${String(Math.round(eta % 60)).padStart(2, '0')}s` : `${Math.round(eta)}s`;
+      this.el.nav.textContent = `▸ ${G.nav.name} · ${(d * mpu / 1000).toFixed(1)} km · ETA ${etaTxt}`;
+    } else this.el.nav.textContent = G.mode === 'open' ? '▸ NO COURSE · OPEN MAP TO SET ONE' : '';
     this.el.guns.textContent = power.oc === 'wep' ? 'RAILGUN ONLINE' : `GUNS ${weapons.bearingCount}/${player.model.primary.length}${G.assisted ? ' · LEAD' : ''}`;
     this.el.msl.style.display = G.incoming > 0 ? 'block' : 'none';
     if (G.incoming > 0) this.el.msl.textContent = `⚠ MISSILE WARNING ×${G.incoming}`;

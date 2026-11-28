@@ -44,6 +44,7 @@ export function factionMaterials(id) {
     window: new THREE.MeshBasicMaterial({ color: f.window }),
     glow: new THREE.MeshBasicMaterial({ color: f.glow }),
   };
+  for (const m of Object.values(matCache[id])) m.userData.shared = true;
   return matCache[id];
 }
 

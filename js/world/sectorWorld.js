@@ -1,16 +1,18 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, lerp, canvasTex, boxProjectUVs, worldRand as R } from '../core/utils.js';
-import { TEX, factionMaterials } from '../core/assets.js';
+import { clamp, canvasTex, mulberry32, worldRand } from '../core/utils.js';
+import { TEX } from '../core/assets.js';
+import { SECTORS } from '../config/sectors.js';
+import { buildPlanet } from './planets.js';
+import { STATION_BUILDERS, buildJumpGate, updateGateShaders } from './structures.js';
 
+/** Live sun direction for the current sector (shared by atmosphere shaders). */
 export const SUN_DIR = new THREE.Vector3(0.55, 0.32, -0.77).normalize();
-const _q = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 
-function makeSkyTexture() {
+function makeSkyTexture(sky, R) {
   return canvasTex(2048, 1024, (g, w, h) => {
-    g.fillStyle = '#010209'; g.fillRect(0, 0, w, h);
+    g.fillStyle = sky.base; g.fillRect(0, 0, w, h);
     g.globalCompositeOperation = 'lighter';
-    const cols = ['90,60,170', '40,90,180', '170,60,130', '40,150,160', '210,120,70', '70,50,140'];
     const blob = (x, y, r, col, a) => {
       for (const ox of [-w, 0, w]) {
         const gr = g.createRadialGradient(x + ox, y, 0, x + ox, y, r);
@@ -18,8 +20,9 @@ function makeSkyTexture() {
         g.fillStyle = gr; g.fillRect(x + ox - r, y - r, r * 2, r * 2);
       }
     };
-    const band = (x, spread) => h * 0.5 + Math.sin(x / w * Math.PI * 2 + 0.8) * h * 0.13 + (R() - 0.5) * h * spread;
-    for (let i = 0; i < 220; i++) { const x = R() * w; blob(x, band(x, 0.2), 30 + R() * 200, cols[R() * cols.length | 0], 0.025 + R() * 0.06); }
+    const ph = R() * 6;
+    const band = (x, spread) => h * 0.5 + Math.sin(x / w * Math.PI * 2 + ph) * h * sky.bandTilt + (R() - 0.5) * h * spread;
+    for (let i = 0; i < 220; i++) { const x = R() * w; blob(x, band(x, 0.2), 30 + R() * 200, sky.cols[R() * sky.cols.length | 0], 0.025 + R() * 0.06); }
     g.globalCompositeOperation = 'source-over';
     for (let i = 0; i < 70; i++) {
       const x = R() * w, y = band(x, 0.08), r = 20 + R() * 70;
@@ -34,52 +37,42 @@ function makeSkyTexture() {
   });
 }
 
-function makeGasGiantTexture() {
-  return canvasTex(1024, 512, (g, w, h) => {
-    const img = g.createImageData(w, h), d = img.data;
-    const pal = [[0, [120, 85, 65]], [0.15, [205, 165, 120]], [0.3, [160, 100, 70]], [0.45, [232, 208, 168]], [0.55, [190, 140, 100]], [0.7, [150, 110, 90]], [0.85, [214, 172, 122]], [1, [110, 80, 64]]];
-    const palAt = (t) => {
-      t = clamp(t, 0, 1);
-      for (let i = 1; i < pal.length; i++) if (t <= pal[i][0]) {
-        const a = pal[i - 1], b = pal[i], k = (t - a[0]) / (b[0] - a[0]);
-        return [lerp(a[1][0], b[1][0], k), lerp(a[1][1], b[1][1], k), lerp(a[1][2], b[1][2], k)];
-      }
-      return pal[pal.length - 1][1];
-    };
-    const TAU = Math.PI * 2;
-    for (let y = 0; y < h; y++) {
-      const lat = y / h;
-      for (let x = 0; x < w; x++) {
-        const u = x / w;
-        const t = lat + Math.sin(u * TAU * 3 + lat * 22) * 0.012 + Math.sin(u * TAU * 7 + lat * 47) * 0.006 + Math.sin(u * TAU * 13 - lat * 90) * 0.003;
-        const c = palAt(t), f = 0.86 + 0.14 * Math.sin(t * 140) * Math.sin(t * 37 + 1);
-        const dx = (u - 0.3) * 2.2, dy = (lat - 0.63) * 6, sd = dx * dx + dy * dy, st = sd < 1 ? (1 - sd) * 0.6 : 0;
-        const i = (y * w + x) * 4;
-        d[i] = clamp(c[0] * f + st * 70, 0, 255); d[i + 1] = clamp(c[1] * f - st * 20, 0, 255); d[i + 2] = clamp(c[2] * f - st * 30, 0, 255); d[i + 3] = 255;
-      }
+/** Shared asteroid geometry variants (built once, reused by every sector). */
+function makeRockGeometries() {
+  return [0, 1, 2].map((vi) => {
+    const geo = new THREE.IcosahedronGeometry(1, 2);
+    const p = geo.attributes.position; const s1 = vi * 1.7 + 0.3, s2 = vi * 2.3 + 1.1;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const d = 1 + 0.28 * Math.sin(2.6 * x + s1) * Math.sin(2.2 * y + s2) * Math.sin(3.1 * z + s1) + 0.12 * Math.sin(7.3 * x + s2) * Math.sin(6.1 * z) + 0.06 * Math.sin(13 * y + s1);
+      p.setXYZ(i, x * d, y * d * 0.85, z * d);
     }
-    g.putImageData(img, 0, 0);
+    geo.computeVertexNormals();
+    return geo;
   });
 }
 
-/** The starting sector: nebula sky, sun, ringed gas giant, moon, asteroid belt, shipyard, space dust. */
+/**
+ * The currently loaded star sector. Persistent: lights, stars, sun sprites, space dust.
+ * Per-sector (rebuilt by load()): sky/env map, planets, asteroid fields, stations, jump gates, POIs.
+ */
 export class SectorWorld {
   constructor(scene, renderer) {
-    this.scene = scene; this.renderer = renderer; this.t = 0;
-    const sky = makeSkyTexture(); sky.mapping = THREE.EquirectangularReflectionMapping;
-    scene.background = sky;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromEquirectangular(sky).texture; pmrem.dispose();
-    const sun = new THREE.DirectionalLight(0xfff0d8, 3.3); sun.position.copy(SUN_DIR).multiplyScalar(1000); scene.add(sun);
-    const fill = new THREE.DirectionalLight(0x5a78c0, 0.55); fill.position.set(-0.6, -0.3, 0.7).multiplyScalar(1000); scene.add(fill);
-    scene.add(new THREE.HemisphereLight(0x6a80b8, 0x2c2018, 0.5));
-    const sunMat = (color, opacity) => new THREE.SpriteMaterial({ map: TEX.glow, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity });
-    this.sunCore = new THREE.Sprite(sunMat(0xfff1d0, 1)); this.sunCore.scale.setScalar(9000);
-    this.sunHalo = new THREE.Sprite(sunMat(0xff9a50, 0.35)); this.sunHalo.scale.setScalar(42000);
+    this.scene = scene; this.renderer = renderer; this.t = 0; this.def = null;
+    this.sun = new THREE.DirectionalLight(0xfff0d8, 3.3); this.fill = new THREE.DirectionalLight(0x5a78c0, 0.55);
+    this.hemi = new THREE.HemisphereLight(0x6a80b8, 0x2c2018, 0.5);
+    scene.add(this.sun, this.fill, this.hemi);
+    const sunMat = (opacity) => new THREE.SpriteMaterial({ map: TEX.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity });
+    this.sunCore = new THREE.Sprite(sunMat(1)); this.sunCore.scale.setScalar(9000);
+    this.sunHalo = new THREE.Sprite(sunMat(0.35)); this.sunHalo.scale.setScalar(42000);
     scene.add(this.sunCore, this.sunHalo);
-    this.buildStars(); this.buildPlanet(); this.buildAsteroids(); this.buildStation(); this.buildDust();
+    this.rockGeos = makeRockGeometries();
+    this.buildStars(); this.buildDust();
+    this.content = null; this.pois = []; this.rocks = []; this.fields = []; this.updaters = [];
   }
+  /* ---------------- persistent layers ---------------- */
   buildStars() {
+    const R = worldRand;
     const N = 4500, pos = new Float32Array(N * 3), col = new Float32Array(N * 3), size = new Float32Array(N);
     for (let i = 0; i < N; i++) {
       const u = R() * 2 - 1, th = R() * Math.PI * 2, s = Math.sqrt(1 - u * u);
@@ -101,103 +94,12 @@ export class SectorWorld {
     this.stars = new THREE.Points(geo, this.starMat); this.stars.frustumCulled = false; this.stars.renderOrder = -1;
     this.scene.add(this.stars);
   }
-  buildPlanet() {
-    const Rad = 9000;
-    const g = new THREE.Group(); g.position.set(-26000, -5000, -42000); this.planet = g;
-    const tex = makeGasGiantTexture(); tex.anisotropy = 4;
-    const body = new THREE.Mesh(new THREE.SphereGeometry(Rad, 72, 48), new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0 }));
-    body.rotation.z = 0.25; g.add(body); this.planetBody = body;
-    g.add(new THREE.Mesh(new THREE.SphereGeometry(Rad * 1.04, 72, 48), new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Color(1.0, 0.72, 0.45) }, uSun: { value: SUN_DIR } },
-      vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-      fragmentShader: `uniform vec3 uColor; uniform vec3 uSun; varying vec3 vN; varying vec3 vW;
-        void main(){ vec3 v=normalize(cameraPosition-vW); float rim=1.0-max(dot(vN,v),0.0); float a=pow(rim,3.5)*1.5;
-        float l=clamp(dot(vN,uSun)*0.9+0.3,0.0,1.0); gl_FragColor=vec4(uColor,a*l); }`,
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    })));
-    const inner = Rad * 1.4, outer = Rad * 2.35;
-    const rg = new THREE.RingGeometry(inner, outer, 180, 1);
-    const p = rg.attributes.position, uv = rg.attributes.uv;
-    for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.hypot(p.getX(i), p.getY(i)) - inner) / (outer - inner), 0.5);
-    const ringTex = canvasTex(1024, 4, (gg, w, h) => {
-      for (let x = 0; x < w; x++) {
-        const t = x / w; let a = 0.35 + 0.35 * Math.sin(t * 60) * Math.sin(t * 13 + 1) + (R() - 0.5) * 0.35;
-        if (t > 0.42 && t < 0.47) a *= 0.08; if (t < 0.04 || t > 0.97) a *= 0.3;
-        const c = 180 + 50 * Math.sin(t * 9);
-        gg.fillStyle = `rgba(${c | 0},${(c * 0.88) | 0},${(c * 0.74) | 0},${clamp(a, 0, 0.95)})`; gg.fillRect(x, 0, 1, h);
-      }
-    });
-    const ring = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ map: ringTex, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 1, metalness: 0 }));
-    ring.rotation.x = -Math.PI / 2 + 0.32; ring.rotation.y = 0.18; g.add(ring);
-    this.scene.add(g);
-    const moonTex = canvasTex(512, 256, (gg, w, h) => {
-      gg.fillStyle = '#8a8580'; gg.fillRect(0, 0, w, h);
-      for (let i = 0; i < 400; i++) {
-        const r = Math.pow(R(), 3) * 26 + 1;
-        gg.fillStyle = `rgba(${R() < 0.5 ? '40,38,36' : '200,195,190'},${0.08 + R() * 0.2})`;
-        gg.beginPath(); gg.arc(R() * w, R() * h, r, 0, 7); gg.fill();
-      }
-    });
-    const moon = new THREE.Mesh(new THREE.SphereGeometry(1500, 40, 28), new THREE.MeshStandardMaterial({ map: moonTex, roughness: 0.95 }));
-    moon.position.set(9000, 3200, -24000); this.scene.add(moon);
-  }
-  buildAsteroids() {
-    this.asteroids = [];
-    const center = new THREE.Vector3(2600, -150, -4200);
-    [180, 150, 120].forEach((count, vi) => {
-      const geo = new THREE.IcosahedronGeometry(1, 2);
-      const p = geo.attributes.position; const s1 = vi * 1.7 + 0.3, s2 = vi * 2.3 + 1.1;
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-        const d = 1 + 0.28 * Math.sin(2.6 * x + s1) * Math.sin(2.2 * y + s2) * Math.sin(3.1 * z + s1) + 0.12 * Math.sin(7.3 * x + s2) * Math.sin(6.1 * z) + 0.06 * Math.sin(13 * y + s1);
-        p.setXYZ(i, x * d, y * d * 0.85, z * d);
-      }
-      geo.computeVertexNormals();
-      const mat = new THREE.MeshStandardMaterial({ color: [0x6e655c, 0x5a5550, 0x7a6a58][vi], roughness: 0.95, metalness: 0.05, flatShading: true });
-      const mesh = new THREE.InstancedMesh(geo, mat, count);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      const data = [];
-      for (let i = 0; i < count; i++) {
-        const a = R() * Math.PI * 2, r = Math.sqrt(R()) * 2200, big = R() < 0.06, sc = big ? 60 + R() * 80 : 4 + R() * 30;
-        data.push({
-          pos: new THREE.Vector3(center.x + Math.cos(a) * r, center.y + (R() - 0.5) * (big ? 300 : 700), center.z + Math.sin(a) * r * 0.8),
-          scale: new THREE.Vector3(sc * (0.7 + R() * 0.6), sc * (0.6 + R() * 0.5), sc * (0.7 + R() * 0.7)),
-          axis: new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize(),
-          spin: (R() - 0.5) * 0.5 * (big ? 0.2 : 1), ang: R() * 6,
-        });
-      }
-      this.asteroids.push({ mesh, data }); this.scene.add(mesh);
-    });
-    this.asteroidMatrix = new THREE.Matrix4();
-  }
-  buildStation() {
-    const parts = [], wins = [];
-    parts.push(new THREE.TorusGeometry(380, 22, 10, 72));
-    const hub = new THREE.CylinderGeometry(60, 60, 170, 20); hub.rotateX(Math.PI / 2); parts.push(hub);
-    for (let i = 0; i < 4; i++) { const s = new THREE.BoxGeometry(14, 330, 14); s.translate(0, 215, 0); s.rotateZ(i * Math.PI / 2 + Math.PI / 4); parts.push(s); }
-    const spire = new THREE.CylinderGeometry(12, 12, 620, 10); spire.rotateX(Math.PI / 2); parts.push(spire);
-    for (const s of [-1, 1]) {
-      const arm = new THREE.BoxGeometry(34, 34, 140); arm.translate(0, 0, s * 150); parts.push(arm);
-      const dock = new THREE.BoxGeometry(160, 10, 60); dock.translate(0, 0, s * 210); parts.push(dock);
-      const panel = new THREE.BoxGeometry(260, 2, 80); panel.translate(0, 0, s * 300); panel.rotateZ(0.6); parts.push(panel);
-    }
-    wins.push(new THREE.TorusGeometry(402.4, 1.3, 4, 120), new THREE.TorusGeometry(357.6, 1.3, 4, 120));
-    const hubWin = new THREE.CylinderGeometry(60.4, 60.4, 3, 20, 1, true); hubWin.rotateX(Math.PI / 2); wins.push(hubWin);
-    const geo = mergeGeometries(parts); boxProjectUVs(geo, 40);
-    const mats = factionMaterials('aegis');
-    const g = new THREE.Group();
-    this.stationSpin = new THREE.Group();
-    this.stationSpin.add(new THREE.Mesh(geo, mats.hull), new THREE.Mesh(mergeGeometries(wins), mats.window));
-    g.add(this.stationSpin);
-    g.position.set(-2600, 250, -3300); g.rotation.set(0.25, 0.7, 0);
-    this.station = g; this.scene.add(g);
-  }
   buildDust() {
-    const N = 700, BOX = 1400;
+    const N = 700, BOX = 1400, R = worldRand;
     const pos = new Float32Array(N * 3); for (let i = 0; i < N * 3; i++) pos[i] = R() * BOX;
     this.dustUniforms = {
       uCam: { value: new THREE.Vector3() }, uBox: { value: BOX }, uStreak: { value: new THREE.Vector3() },
-      uPR: { value: this.renderer.getPixelRatio() }, uAlpha: { value: 0 },
+      uPR: { value: this.renderer.getPixelRatio() }, uAlpha: { value: 0 }, uDot: { value: 0.55 },
     };
     const vs = `attribute float aEnd; uniform vec3 uCam; uniform float uBox; uniform vec3 uStreak; uniform float uPR; varying float vA;
       void main(){ vec3 p=mod(position-uCam+uBox*0.5,uBox)-uBox*0.5+uCam; p-=uStreak*aEnd;
@@ -207,7 +109,7 @@ export class SectorWorld {
     pg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); pg.setAttribute('aEnd', new THREE.BufferAttribute(new Float32Array(N), 1));
     const pts = new THREE.Points(pg, new THREE.ShaderMaterial({
       uniforms: this.dustUniforms, vertexShader: vs,
-      fragmentShader: `varying float vA; void main(){ gl_FragColor=vec4(0.75,0.85,1.0,vA*0.55); }`, transparent: true, depthWrite: false,
+      fragmentShader: `varying float vA; uniform float uDot; void main(){ gl_FragColor=vec4(0.75,0.85,1.0,vA*uDot); }`, transparent: true, depthWrite: false,
     }));
     const lpos = new Float32Array(N * 6), lend = new Float32Array(N * 2);
     for (let i = 0; i < N; i++) { lpos.set(pos.subarray(i * 3, i * 3 + 3), i * 6); lpos.set(pos.subarray(i * 3, i * 3 + 3), i * 6 + 3); lend[i * 2 + 1] = 1; }
@@ -221,23 +123,140 @@ export class SectorWorld {
     pts.frustumCulled = lines.frustumCulled = false;
     this.scene.add(pts, lines);
   }
+
+  /* ---------------- sector loading ---------------- */
+  load(id) {
+    this.unload();
+    const def = SECTORS[id]; this.def = def;
+    const R = mulberry32(def.seed);
+    const content = new THREE.Group(); content.name = 'sector:' + id; this.content = content;
+    // sky + environment
+    const sky = makeSkyTexture(def.sky, R); sky.mapping = THREE.EquirectangularReflectionMapping;
+    this.scene.background = sky; this.skyTex = sky;
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = pmrem.fromEquirectangular(sky); this.scene.environment = this.envRT.texture; pmrem.dispose();
+    // sun & lights
+    SUN_DIR.fromArray(def.sun.dir).normalize();
+    this.sun.color.setHex(def.sun.color); this.sun.intensity = def.sun.intensity; this.sun.position.copy(SUN_DIR).multiplyScalar(1000);
+    this.fill.color.setHex(def.sun.fill); this.fill.position.copy(SUN_DIR).multiplyScalar(-1000).setY(-300);
+    this.sunCore.material.color.setHex(def.sun.glow); this.sunHalo.material.color.setHex(def.sun.halo);
+    this.pois = []; this.rocks = []; this.fields = []; this.updaters = [];
+    // planets
+    for (const p of def.planets) {
+      const { group, body } = buildPlanet(p, R, SUN_DIR);
+      content.add(group);
+      this.updaters.push((dt) => { body.rotation.y += dt * 0.004; });
+      this.pois.push({ id: 'planet:' + p.name, kind: 'planet', name: p.name.toUpperCase(), pos: group.position, radius: p.radius });
+    }
+    // asteroid fields
+    const rockCols = id === 'cinder' ? [0x4a3f38, 0x3a3330, 0x5a4636] : id === 'halcyon' ? [0x8a929a, 0x707880, 0x9aa4ae] : [0x6e655c, 0x5a5550, 0x7a6a58];
+    for (const f of def.fields) {
+      const center = new THREE.Vector3().fromArray(f.center), per = Math.ceil(f.count / 3);
+      const data3 = [];
+      this.rockGeos.forEach((geo, vi) => {
+        const mat = new THREE.MeshStandardMaterial({ color: rockCols[vi], roughness: 0.95, metalness: 0.05, flatShading: true });
+        const mesh = new THREE.InstancedMesh(geo, mat, per); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        const data = [];
+        for (let i = 0; i < per; i++) {
+          const a = R() * Math.PI * 2, r = Math.sqrt(R()) * f.radius, big = R() < 0.06, sc = big ? 60 + R() * 80 : 4 + R() * 30;
+          const d = {
+            pos: new THREE.Vector3(center.x + Math.cos(a) * r, center.y + (R() - 0.5) * (big ? f.flat * 0.4 : f.flat), center.z + Math.sin(a) * r * 0.8),
+            scale: new THREE.Vector3(sc * (0.7 + R() * 0.6), sc * (0.6 + R() * 0.5), sc * (0.7 + R() * 0.7)),
+            axis: new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize(),
+            spin: (R() - 0.5) * 0.5 * (big ? 0.2 : 1), ang: R() * 6,
+          };
+          data.push(d);
+          if (sc > 30) this.rocks.push({ pos: d.pos, r: Math.max(d.scale.x, d.scale.y, d.scale.z) * 0.85 });
+        }
+        content.add(mesh); data3.push({ mesh, data });
+      });
+      this.fields.push(data3);
+      this.pois.push({ id: 'field:' + f.name, kind: 'field', name: f.name.toUpperCase(), pos: center, radius: f.radius });
+    }
+    // stations
+    for (const st of def.stations) {
+      const b = STATION_BUILDERS[st.kind]();
+      b.group.position.fromArray(st.pos); content.add(b.group);
+      if (b.update) this.updaters.push(b.update);
+      this.pois.push({ id: 'station:' + st.name, kind: 'station', name: st.name.toUpperCase(), pos: b.group.position, radius: b.radius, dockable: st.dockable, station: st });
+    }
+    // jump gates (facing the sector origin)
+    for (const gd of def.gates) {
+      const dest = SECTORS[gd.to];
+      const gate = buildJumpGate(dest.name);
+      gate.group.position.fromArray(gd.pos);
+      gate.group.lookAt(0, gate.group.position.y, 0);
+      content.add(gate.group);
+      const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(gate.group.quaternion); // points toward the sector interior
+      this.pois.push({ id: 'gate:' + gd.to, kind: 'gate', name: `GATE → ${dest.name.toUpperCase()}`, pos: gate.group.position, radius: gate.radius, to: gd.to, normal });
+    }
+    this.scene.add(content);
+    return def;
+  }
+  unload() {
+    if (!this.content) return;
+    this.scene.remove(this.content);
+    const seen = new Set();
+    this.content.traverse((o) => {
+      if (o.geometry && !this.rockGeos.includes(o.geometry)) o.geometry.dispose();
+      const m = o.material;
+      if (m && !seen.has(m) && !m.userData.shared) {
+        seen.add(m);
+        for (const k of ['map', 'emissiveMap']) if (m[k] && m[k] !== TEX.hull) m[k].dispose();
+        m.dispose();
+      }
+    });
+    if (this.skyTex) this.skyTex.dispose();
+    if (this.envRT) this.envRT.dispose();
+    this.content = null;
+  }
+  gateTo(id) { return this.pois.find((p) => p.kind === 'gate' && p.to === id); }
+  poi(id) { return this.pois.find((p) => p.id === id); }
+
+  /** Push ships out of big asteroids and planets; impacts damage the ship. */
+  collide(ships, combat, dt) {
+    for (const s of ships) {
+      if (!s.alive) continue;
+      const sr = s.boundR * 0.45;
+      for (const r of this.rocks) {
+        const min = r.r + sr; _v.subVectors(s.pos, r.pos); const d2 = _v.lengthSq();
+        if (d2 > min * min) continue;
+        const d = Math.sqrt(d2) || 1; _v.divideScalar(d);
+        s.pos.addScaledVector(_v, min - d);
+        const vn = s.vel.dot(_v);
+        if (vn < 0) {
+          s.vel.addScaledVector(_v, -vn * 1.4);
+          if (s.cruise.engaged) s.cruise.drop('collision');
+          if (-vn > 8) combat.applyHit(s, Math.min(600, -vn * 8), _v2.copy(r.pos).addScaledVector(_v, r.r), null, 'ram');
+        }
+      }
+      for (const p of this.pois) {
+        if (p.kind !== 'planet') continue;
+        const min = p.radius * 1.02 + sr; _v.subVectors(s.pos, p.pos); const d = _v.length();
+        if (d < min) { _v.divideScalar(d); s.pos.addScaledVector(_v, min - d); const vn = s.vel.dot(_v); if (vn < 0) s.vel.addScaledVector(_v, -vn); if (s.cruise.engaged) s.cruise.drop('gravity well'); }
+      }
+    }
+  }
   setPixelRatio(pr) { this.starMat.uniforms.uPR.value = pr; this.dustUniforms.uPR.value = pr; }
-  update(dt, cam, shipVel) {
+  update(dt, cam, shipVel, cruising = false) {
     this.t += dt;
     this.stars.position.copy(cam.position);
     this.sunCore.position.copy(cam.position).addScaledVector(SUN_DIR, 70000);
     this.sunHalo.position.copy(this.sunCore.position);
-    this.planetBody.rotation.y += dt * 0.004;
-    this.stationSpin.rotation.z += dt * 0.03;
-    for (const { mesh, data } of this.asteroids) {
+    for (const u of this.updaters) u(dt, this.t);
+    updateGateShaders(this.t);
+    for (const field of this.fields) for (const { mesh, data } of field) {
       for (let i = 0; i < data.length; i++) {
         const a = data[i]; a.ang += a.spin * dt;
-        _q.setFromAxisAngle(a.axis, a.ang); this.asteroidMatrix.compose(a.pos, _q, a.scale); mesh.setMatrixAt(i, this.asteroidMatrix);
+        _q.setFromAxisAngle(a.axis, a.ang); _m.compose(a.pos, _q, a.scale); mesh.setMatrixAt(i, _m);
       }
       mesh.instanceMatrix.needsUpdate = true;
     }
     this.dustUniforms.uCam.value.copy(cam.position);
-    this.dustUniforms.uStreak.value.copy(shipVel).multiplyScalar(0.45);
-    this.dustUniforms.uAlpha.value = clamp((shipVel.length() - 8) / 60, 0, 0.6);
+    const sp = shipVel.length();
+    this.dustUniforms.uStreak.value.copy(shipVel).multiplyScalar(cruising ? Math.min(0.45, 500 / Math.max(sp, 1)) : 0.45);
+    this.dustUniforms.uAlpha.value = cruising ? 0.9 : clamp((sp - 8) / 60, 0, 0.6);
+    this.dustUniforms.uDot.value = cruising ? 0 : 0.55;
   }
 }
+const _m = new THREE.Matrix4();

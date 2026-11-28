@@ -8,8 +8,8 @@ import { GAME } from '../config/game.js';
 export class InputManager {
   constructor(canvas) {
     this.canvas = canvas; this.keys = new Set();
-    this.cmd = { thrust: 0, yaw: 0, lift: 0, fire: false, broadside: false, launch: false };
-    this.btn = { fire: false, broadside: false, launch: false, up: false, down: false };
+    this.cmd = { thrust: 0, yaw: 0, lift: 0, fire: false, broadside: false, launch: false, act: false };
+    this.btn = { fire: false, broadside: false, launch: false, up: false, down: false, act: false };
     this.mouse = { fire: false, broad: false, drag: false, lx: 0, ly: 0 };
     this.look = { dx: 0, dy: 0, zoom: 0 };
     this.events = [];
@@ -31,6 +31,7 @@ export class InputManager {
       const map = {
         Digit1: 'route:wep', Digit2: 'route:shd', Digit3: 'route:eng', Digit4: 'route:bal',
         KeyZ: 'zoom', KeyV: 'zoom', KeyT: 'align', Tab: 'lock',
+        KeyB: 'cruise', KeyM: 'map', KeyN: 'nav', KeyH: 'act', Enter: 'act',
         F3: 'debug', KeyP: 'debug', Backquote: 'debug',
         KeyQ: 'module:0', KeyE: 'module:1', KeyR: 'module:2', KeyF: 'module:3',
       };
@@ -145,6 +146,7 @@ export class InputManager {
     this.cmd.fire = this.btn.fire || this.mouse.fire;
     this.cmd.broadside = this.btn.broadside || this.mouse.broad || has('KeyX');
     this.cmd.launch = this.btn.launch || has('KeyG');
+    this.cmd.act = this.btn.act || has('KeyH', 'Enter');
     return this.cmd;
   }
   consumeLook() {

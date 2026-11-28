@@ -10,6 +10,7 @@ import { PowerSystem } from './powerSystem.js';
 import { ShieldSystem, makeShieldBubble } from './shields.js';
 import { WeaponSystem } from './weapons.js';
 import { ModuleSystem } from './modules.js';
+import { CruiseDrive } from './cruiseDrive.js';
 import { EFFECTS, baseMods } from '../config/modules.js';
 
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
@@ -37,6 +38,7 @@ export class Ship {
     this.hitWorld = this.hitLocal.map((h) => ({ c: new THREE.Vector3(), r: h.r }));
     this.exhaustAcc = 0; this.fireAcc = 0; this.t = Math.random() * 10; this.lastHit = 99;
     this.mods = baseMods(); this.effects = new Map(); this.cloakVisual = false;
+    this.cruise = new CruiseDrive(this);
     this.lockTarget = null; // set each frame by the player's lock or the AI's target
     this.modules = new ModuleSystem(this, this.bp.modules || [], { combat, fx: combat.fx, lock: () => (this.lockTarget && this.lockTarget.alive ? this.lockTarget : null) });
     this.updateHitSpheres();
@@ -95,16 +97,24 @@ export class Ship {
     if (!this.alive) return;
     this.updateEffects(dt);
     this.power.update(dt);
-    this.physics.update(dt, cmd, this.power, this.mods);
+    this.cruise.update(dt, this.combat);
+    if (this.cruise.engaged) cmd = this.cruiseCmd(cmd);
+    this.physics.update(dt, cmd, this.power, this.mods, this.cruise);
     this.updateHitSpheres();
     this.shields.update(dt, this.power.m.shd);
     this.modules.update(dt);
     this.weapons.update(dt, cmd);
     this.updateFx(dt);
   }
+  /** Weapons are offline while the cruise drive is spooling or engaged. */
+  cruiseCmd(cmd) {
+    const c = this._cc || (this._cc = {});
+    Object.assign(c, cmd); c.fire = c.broadside = c.launch = false; return c;
+  }
   /** Apply incoming damage at a world point. Returns the shield/hull breakdown. */
   takeDamage(dmg, point) {
     dmg *= this.mods.dmgIn;
+    if (this.cruise.engaged) this.cruise.drop('hit');
     const local = this.model.root.worldToLocal(_v.copy(point));
     const facing = ShieldSystem.facingFor(local);
     const res = this.shields.absorb(facing, dmg, this.power.m.mitigation, this.power.oc === 'shd');
@@ -122,7 +132,7 @@ export class Ship {
   repair(frac) { this.hull = Math.min(this.hullMax, this.hull + this.hullMax * frac); this.shields.reset(); }
   reset(pos, yaw = 0) {
     this.alive = true; this.dying = 0; this.removed = false;
-    this.clearEffects(); this.modules.reset();
+    this.clearEffects(); this.modules.reset(); this.cruise.reset();
     this.hull = this.hullMax; this.shields.reset(); this.power.reset(); this.weapons.reset();
     this.physics.reset(pos, yaw); this.model.root.visible = true;
     if (!this.model.root.parent) this.scene.add(this.model.root);
@@ -131,14 +141,14 @@ export class Ship {
   updateFx(dt) {
     const ph = this.physics, fx = this.fx, f = this.faction;
     const thr = Math.max(0, ph.throttle), burn = ph.burning;
-    const glowK = this.mods.anchored ? 0.25 : 0.55 + thr * 0.9 + (burn || this.mods.speed > 1 ? 1.1 : 0) + Math.abs(ph.lift) * 0.15;
+    const glowK = this.physics.cruising ? 2.6 : this.mods.anchored ? 0.25 : 0.55 + thr * 0.9 + (burn || this.mods.speed > 1 ? 1.1 : 0) + Math.abs(ph.lift) * 0.15;
     const ec = burn ? f.engineBurn : f.engine;
     for (const s of this.model.engineSprites) {
       s.scale.setScalar(s.userData.base * glowK * (0.95 + Math.random() * 0.1));
       s.material.color.setRGB(ec[0], ec[1], ec[2]);
     }
     // exhaust
-    this.exhaustAcc += this.cloakVisual || this.mods.anchored ? 0 : dt * (this.isPlayer ? 1 : 0.5) * (8 + thr * 26 + (burn ? 40 : 0));
+    this.exhaustAcc += this.cloakVisual || this.mods.anchored || this.physics.cruising ? 0 : dt * (this.isPlayer ? 1 : 0.5) * (8 + thr * 26 + (burn ? 40 : 0));
     const back = _v2.copy(ph.fwd).multiplyScalar(-(25 + thr * 50 + (burn ? 90 : 0)));
     while (this.exhaustAcc >= 1) {
       this.exhaustAcc -= 1;

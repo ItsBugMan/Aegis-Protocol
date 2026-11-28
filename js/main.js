@@ -1,14 +1,17 @@
 import * as THREE from 'three';
-import { isTouch } from './core/utils.js';
+import { isTouch, clamp, wrapAngle } from './core/utils.js';
 import { initAssets, cloakMaterial } from './core/assets.js';
 import { ParticlePool } from './core/pools.js';
 import { InputManager } from './core/inputManager.js';
 import { CameraRig } from './core/cameraRig.js';
+import { loadSave, writeSave } from './core/save.js';
 import { GAME } from './config/game.js';
 import { BLUEPRINTS, PLAYABLE } from './config/blueprints.js';
 import { WEAPONS } from './config/weapons.js';
 import { MODULES } from './config/modules.js';
+import { SECTORS } from './config/sectors.js';
 import { SectorWorld } from './world/sectorWorld.js';
+import { EncounterDirector } from './world/encounters.js';
 import { CombatManager } from './combat/combat.js';
 import { WaveDirector } from './combat/waveDirector.js';
 import { Ship } from './ship/ship.js';
@@ -17,6 +20,7 @@ import { FACING_NAME } from './ship/shields.js';
 import { MODULE_KEYS } from './ship/modules.js';
 import { AIController } from './ai/aiController.js';
 import { HUD } from './ui/hud.js';
+import { MapView } from './ui/mapView.js';
 
 /* ---------------- renderer / scene ---------------- */
 const canvas = document.getElementById('c');
@@ -34,6 +38,7 @@ initAssets(renderer);
 
 /* ---------------- systems ---------------- */
 const params = new URLSearchParams(location.search);
+const save = loadSave();
 const world = new SectorWorld(scene, renderer);
 const fx = new ParticlePool(4000); scene.add(fx.points);
 const combat = new CombatManager(scene, fx);
@@ -43,16 +48,19 @@ const hud = new HUD();
 const btn = (id) => document.getElementById(id);
 
 const G = {
-  player: null, combat, director: null, renderer, input, fx, hud, rig,
-  score: 0, kills: 0, frameMs: 16, time: 0, lock: null, lockHold: 0, lead: new THREE.Vector3(), assisted: false, incoming: 0,
+  player: null, combat, director: null, encounters: null, renderer, input, fx, hud, rig, world,
+  mode: 'open', modeText: '', credits: save.credits, score: 0, kills: 0, frameMs: 16, time: 0,
+  lock: null, lockHold: 0, lead: new THREE.Vector3(), assisted: false, incoming: 0,
+  nav: null, autopilot: false, action: null, jumping: null,
   cmd: { thrust: 0, yaw: 0, lift: 0, fire: false, broadside: false, launch: false, aimPoint: rig.aimPoint, aimDir: rig.aimDir, target: null },
 };
 const IDLE = { thrust: 0, yaw: 0, lift: 0, fire: false, broadside: false, launch: false, aimPoint: rig.aimPoint, aimDir: rig.aimDir, target: null };
-
-/* ---------------- player ship (swappable class) ---------------- */
 let lastNag = 0;
 const nag = (msg) => { if (G.time - lastNag > 1.5) { lastNag = G.time; hud.toast(msg, 1.2); } };
+let saveT = 0;
+function persist() { save.credits = G.credits; save.ship = G.player.bp.id; save.sector = world.def.id; writeSave(save); }
 
+/* ---------------- player ship (swappable class) ---------------- */
 function createPlayer(bpId) {
   if (G.player) {
     const old = G.player; old.dispose();
@@ -89,24 +97,47 @@ function createPlayer(bpId) {
   on.launch = () => hud.toast(`${p.weapons.launcher.name.toUpperCase()} AWAY`, 1);
   on.recoil = (k) => { rig.shake = Math.max(rig.shake, k * (p.bp.length / 180)); };
   on.decloak = () => hud.toast('CLOAK DISENGAGED', 1);
+  p.cruise.onDrop = (reason) => {
+    const msg = { masslock: 'MASS LOCKED · CRUISE DROPPED', hit: 'CRUISE INTERRUPTED', interdicted: 'INTERDICTED!', manual: 'CRUISE DISENGAGED',
+      arrived: `ARRIVED · ${G.nav ? G.nav.name : ''}`, collision: 'COLLISION · CRUISE DROPPED', 'gravity well': 'GRAVITY WELL · CRUISE DROPPED' }[reason];
+    if (msg) hud.toast(msg, 1.6);
+    if (reason !== 'manual') rig.shake = Math.max(rig.shake, 3);
+  };
   return p;
 }
 
-/* ---------------- enemies & waves ---------------- */
-let enemySerial = 0;
-function spawnEnemy(id, pos, yaw) {
-  const s = combat.addShip(new Ship({ blueprint: id, faction: 'talon', team: 1, name: `TALON-${String(++enemySerial).padStart(2, '0')}`, scene, combat }));
+/* ---------------- spawning ---------------- */
+const serial = { talon: 0, aegis: 10, civil: 0 };
+function spawnShip(id, faction, team, pos, yaw, opts = {}) {
+  const name = opts.name || (faction === 'talon' ? `TALON-${String(++serial.talon).padStart(2, '0')}` : `AEGIS-${++serial.aegis}`);
+  const s = combat.addShip(new Ship({ blueprint: id, faction, team, name, scene, combat }));
   s.reset(pos, yaw);
-  s.physics.vel.copy(s.physics.fwd).multiplyScalar(s.bp.flight.maxSpeed * 2.5); // drop out of jump fast, then brake
-  s.ai = new AIController(s, combat);
-  fx.burst(pos, 40, 160, 0.8, 20, 70, 1, 0.6, 0.3, null, 1.5);
-  fx.burst(pos, 20, 40, 1.2, 40, 120, 0.9, 0.5, 1, null, 1);
+  if (opts.elite) {
+    s.elite = true; s.hullMax = Math.round(s.hullMax * 1.5); s.hull = s.hullMax;
+    for (const f in s.shields.max) s.shields.max[f] *= 1.25;
+    s.shields.reset(); s.bountyValue = 0;
+  }
+  if (opts.warp !== false) {
+    s.physics.vel.copy(s.physics.fwd).multiplyScalar(s.bp.flight.maxSpeed * 2.5); // drop out of jump fast, then brake
+    fx.burst(pos, 40, 160, 0.8, 20, 70, faction === 'talon' ? 1 : 0.5, 0.6, faction === 'talon' ? 0.3 : 1, null, 1.5);
+    fx.burst(pos, 20, 40, 1.2, 40, 120, 0.9, 0.5, 1, null, 1);
+  } else s.physics.vel.copy(s.physics.fwd).multiplyScalar(s.bp.flight.maxSpeed * 0.3);
+  if (s.bp.ai) s.ai = new AIController(s, combat);
   return s;
 }
+const spawnEnemy = (id, pos, yaw) => spawnShip(id, 'talon', 1, pos, yaw);
+function warpOut(s) {
+  if (!s.alive) return;
+  fx.burst(s.pos, 30, 120, 0.7, 16, 50, 0.5, 0.8, 1, null, 1.5);
+  s.alive = false; s.removed = true; s.model.root.visible = false;
+}
+function reward(amount, msg) {
+  G.credits += amount; G.score += amount; save.encounters++;
+  hud.banner(msg, `+${amount.toLocaleString()} CR`, 3); persist();
+}
 
-let selected = PLAYABLE.includes(params.get('ship')) ? params.get('ship') : 'dreadnought';
-createPlayer(selected);
-G.director = new WaveDirector({ combat, player: G.player, spawn: spawnEnemy, hud });
+G.director = new WaveDirector({ combat, player: null, spawn: spawnEnemy, hud });
+G.encounters = new EncounterDirector({ combat, fx, hud, world, scene, getPlayer: () => G.player, spawnShip, reward, warpOut });
 
 /* ---------------- buttons ---------------- */
 input.bindHold(btn('btnFire'), 'fire');
@@ -114,12 +145,16 @@ input.bindHold(btn('btnBrd'), 'broadside');
 input.bindHold(btn('btnTorp'), 'launch');
 input.bindHold(btn('btnUp'), 'up');
 input.bindHold(btn('btnDn'), 'down');
+input.bindHold(btn('btnAct'), 'act');
 input.bindTap(btn('btnZoom'), 'zoom');
 input.bindTap(btn('btnLock'), 'lock');
+input.bindTap(btn('btnCruise'), 'cruise');
 input.bindTap(btn('dbgBtn'), 'debug');
 input.bindTap(btn('alignBtn'), 'align');
 input.bindTap(btn('resBtn'), 'res');
 input.bindTap(btn('helpBtn'), 'help');
+input.bindTap(btn('mapBtn'), 'map');
+input.bindTap(btn('navBtn'), 'nav');
 document.querySelectorAll('.pbtn').forEach((b) => input.bindTap(b, 'route:' + b.dataset.sys));
 document.querySelectorAll('.mbtn').forEach((b) => input.bindTap(b, 'module:' + b.dataset.slot));
 if (isTouch) document.body.classList.add('touch');
@@ -137,17 +172,21 @@ combat.on((type, e) => {
   if (type === 'kill') {
     if (e.ship === player) { onPlayerDeath(); return; }
     if (e.ship.team !== player.team) {
-      G.kills++; G.score += e.ship.bp.bounty;
+      const bounty = e.ship.bountyValue ?? e.ship.bp.bounty;
+      G.kills++; G.score += bounty; save.kills++;
+      if (G.mode === 'open') G.credits += bounty;
       hud.hitMarker(true);
-      hud.toast(`${e.ship.bp.short} DESTROYED  +${e.ship.bp.bounty}`, 1.6);
-    }
+      hud.toast(`${e.ship.elite ? e.ship.name : e.ship.bp.short} DESTROYED${bounty ? `  +${bounty}` : ''}`, 1.6);
+    } else hud.toast(`${e.ship.name} LOST`, 1.6);
     if (G.lock === e.ship) G.lock = null;
   }
   if (type === 'removed') rig.shake = Math.max(rig.shake, Math.min(6, 2000 / Math.max(200, e.ship.pos.distanceTo(player.pos))));
 });
 
-/* ---------------- class picker ---------------- */
+/* ---------------- class & mode picker ---------------- */
 const STAT_KEYS = [['hull', 'HULL'], ['shields', 'SHLD'], ['speed', 'SPD'], ['firepower', 'FIRE'], ['range', 'RNG']];
+let selected = PLAYABLE.includes(params.get('ship')) ? params.get('ship') : PLAYABLE.includes(save.ship) ? save.ship : 'dreadnought';
+let selectedMode = params.get('mode') === 'survival' ? 'survival' : 'open';
 function buildClassPicker() {
   const grid = btn('classGrid');
   grid.innerHTML = PLAYABLE.map((id) => {
@@ -156,7 +195,15 @@ function buildClassPicker() {
     return `<button class="ccard" data-id="${id}"><b>${b.className.toUpperCase()}</b>${stats}</button>`;
   }).join('');
   grid.querySelectorAll('.ccard').forEach((c) => c.addEventListener('click', () => selectClass(c.dataset.id)));
-  selectClass(selected);
+  document.querySelectorAll('#modeRow .mode').forEach((m) => m.addEventListener('click', () => selectMode(m.dataset.mode)));
+  selectClass(selected); selectMode(selectedMode);
+}
+function selectMode(m) {
+  selectedMode = m;
+  document.querySelectorAll('#modeRow .mode').forEach((x) => x.classList.toggle('sel', x.dataset.mode === m));
+  btn('modeOpenSub').textContent = save.credits || save.kills
+    ? `Continue in ${SECTORS[save.sector].name} · ${save.credits.toLocaleString()} CR`
+    : 'Explore four sectors, take on encounters, earn credits.';
 }
 function selectClass(id) {
   selected = id;
@@ -168,37 +215,158 @@ function selectClass(id) {
   btn('classInfo').innerHTML = `<b>${b.className}</b>: ${b.role}. ${b.desc}<br><b>Armament:</b> ${arms}<div class="mods">${mods}</div>`;
 }
 
+/* ---------------- sectors, nav, cruise, gates, docking ---------------- */
+const mapView = new MapView({
+  onSelect: (t) => setNav(t),
+});
+const mapState = () => ({ world, player: G.player, encounters: G.encounters.list, ships: combat.ships, nav: G.nav });
+
+function clearShips() {
+  for (const s of combat.ships) if (s !== G.player) { s.removed = true; s.alive = false; }
+  combat.sweep(); combat.clearProjectiles(); fx.clear();
+}
+/** Place the player at a sector entry: arriving gate, docked station, or spawn. */
+function placePlayer(at) {
+  const p = G.player;
+  const pos = new THREE.Vector3(), dir = new THREE.Vector3(0, 0, -1);
+  if (at && at.kind === 'gate') { dir.copy(at.normal); pos.copy(at.pos).addScaledVector(dir, 900); }
+  else if (at && at.kind === 'station') { dir.set(-at.pos.x, 0, -at.pos.z).normalize(); pos.copy(at.pos).addScaledVector(dir, at.radius + 700); }
+  else pos.fromArray(world.def.spawn);
+  p.reset(pos, Math.atan2(-dir.x, -dir.z));
+  rig.snapTo(p.pos); rig.yaw = p.physics.yaw;
+}
+function loadSector(id, at = null) {
+  clearShips();
+  if (!world.def || world.def.id !== id) world.load(id);
+  G.encounters.reset(world.def);
+  G.nav = null;
+  placePlayer(at);
+}
+function navTargets() {
+  const out = [];
+  for (const p of world.pois) if (p.kind === 'station' || p.kind === 'gate') out.push({ type: 'poi', id: p.id });
+  for (const e of G.encounters.list) if (e.state !== 'done' && e.kind !== 'ambush') out.push({ type: 'enc', id: e.id });
+  return out;
+}
+function resolveNav(t) {
+  if (!t) return null;
+  if (t.type === 'poi') { const p = world.poi(t.id); return p && { ...t, name: p.name, pos: p.pos, kind: p.kind, radius: p.radius }; }
+  const e = G.encounters.list.find((x) => x.id === t.id);
+  return e && e.state !== 'done' && { ...t, name: `${e.icon} ${e.name.toUpperCase()}`, pos: e.pos, kind: 'enc', radius: 1500 };
+}
+function setNav(t) {
+  if (G.mode !== 'open') { nag('NAVIGATION IS FOR OPEN WORLD'); return; }
+  G.nav = resolveNav(t);
+  if (G.nav) hud.toast(`COURSE SET · ${G.nav.name}`, 1.4);
+}
+function cycleNav() {
+  const p = G.player;
+  const list = navTargets().map(resolveNav).filter(Boolean).sort((a, b) => a.pos.distanceToSquared(p.pos) - b.pos.distanceToSquared(p.pos));
+  if (!list.length) return;
+  const i = G.nav ? list.findIndex((x) => x.id === G.nav.id) : -1;
+  setNav(list[(i + 1) % list.length]);
+}
+function toggleCruise() {
+  if (G.mode !== 'open') { nag('CRUISE DRIVE IS FOR OPEN WORLD'); return; }
+  const r = G.player.cruise.toggle(combat);
+  if (r) nag(r); else if (G.player.cruise.state === 'spool') hud.toast('CRUISE DRIVE SPOOLING', 1.2);
+}
+function startJump(to) {
+  G.jumping = { t: 0, to, from: world.def.id, swapped: false };
+  G.player.cruise.reset();
+  btn('jumpFx').classList.add('on');
+  rig.shake = 6;
+}
+function updateJump(dt) {
+  const J = G.jumping; J.t += dt;
+  if (!J.swapped && J.t > 0.5) {
+    J.swapped = true;
+    world.load(J.to);
+    loadSector(J.to, world.gateTo(J.from));
+    persist();
+  }
+  if (J.t > 1.3) {
+    btn('jumpFx').classList.remove('on'); G.jumping = null;
+    const d = world.def;
+    hud.banner(d.name.toUpperCase(), `${'⚠'.repeat(d.danger)} · ${d.desc}`, 4);
+  }
+}
+let actWas = false;
+function updateAction(dt, cmd) {
+  const p = G.player; G.action = null;
+  if (G.mode !== 'open' || !p.alive || p.cruise.engaged) { actWas = cmd.act; return; }
+  const slow = p.physics.speed < Math.max(40, p.bp.flight.maxSpeed * 0.6);
+  for (const poi of world.pois) {
+    if (poi.kind !== 'station' || !poi.dockable) continue;
+    if (p.pos.distanceTo(poi.pos) < poi.radius + 900 && slow) { G.action = { kind: 'dock', label: `${isTouch ? '' : '[H] '}DOCK`, poi }; break; }
+  }
+  if (!G.action) {
+    const e = G.encounters.salvageable(p);
+    if (e && slow) {
+      G.action = { kind: 'salvage', label: `${isTouch ? '' : '[H] '}${cmd.act ? 'SALVAGING' : 'HOLD TO SALVAGE'}`, enc: e, progress: e.salvage };
+      if (cmd.act) G.action.progress = G.encounters.salvage(e, dt);
+    }
+  }
+  if (G.action && G.action.kind === 'dock' && cmd.act && !actWas) dock(G.action.poi);
+  actWas = cmd.act;
+}
+function dock(poi) {
+  if (combat.nearestHostile(G.player, 3000)) { nag('CANNOT DOCK · HOSTILES NEARBY'); return; }
+  G.player.repair(1); G.player.power.reset(); G.player.weapons.reset();
+  save.dock = { sector: world.def.id, id: poi.id };
+  persist();
+  hud.banner(`DOCKED · ${poi.name}`, 'HULL & SHIELDS RESTORED · RESPAWN POINT SET', 3);
+}
+
 /* ---------------- game state ---------------- */
 let state = 'menu';
 const overlay = btn('overlay'), gameover = btn('gameover');
 function onPlayerDeath() {
-  hud.banner('AEGIS-01 LOST', 'REACTOR BREACH', 3);
+  hud.banner(`${G.player.name} LOST`, 'REACTOR BREACH', 3);
+  G.player.cruise.reset();
   setTimeout(() => {
     state = 'dead';
-    btn('goStats').innerHTML = `${G.player.bp.className} · reached wave <b>${G.director.wave}</b> · <b>${G.kills}</b> kills · score <b>${G.score}</b>`;
+    if (G.mode === 'open') {
+      const loss = Math.round(G.credits * 0.1); G.credits -= loss; persist();
+      btn('goStats').innerHTML = `${G.player.bp.className} lost in ${world.def.name}. Insurance deductible: <b>−${loss.toLocaleString()} CR</b>. Balance <b>${G.credits.toLocaleString()} CR</b>.`;
+      btn('relaunch').textContent = 'RESPAWN';
+    } else {
+      btn('goStats').innerHTML = `${G.player.bp.className} · reached wave <b>${G.director.wave}</b> · <b>${G.kills}</b> kills · score <b>${G.score}</b>`;
+      btn('relaunch').textContent = 'RELAUNCH';
+    }
     gameover.style.display = 'flex';
     if (document.pointerLockElement) document.exitPointerLock();
   }, 2600);
 }
-function startRun(bpId) {
-  for (const s of combat.ships) if (s !== G.player) { s.removed = true; s.alive = false; }
-  combat.sweep(); combat.clearProjectiles(); fx.clear();
+function startRun(bpId, mode = selectedMode) {
+  G.mode = mode;
   if (bpId !== G.player.bp.id) createPlayer(bpId);
-  else { G.player.reset(new THREE.Vector3(0, 0, 0), 0); rig.snapTo(G.player.pos); }
-  G.director.reset(); G.score = 0; G.kills = 0; G.lock = null;
+  G.score = 0; G.kills = 0; G.lock = null; G.nav = null;
+  if (mode === 'survival') {
+    loadSector('kepler'); G.player.reset(new THREE.Vector3(0, 0, 0), 0); rig.snapTo(G.player.pos);
+    G.director.reset();
+  } else {
+    const dockSector = save.dock && SECTORS[save.dock.sector] ? save.dock.sector : null;
+    const sector = dockSector || (SECTORS[save.sector] ? save.sector : 'kepler');
+    if (world.def?.id !== sector) world.load(sector);
+    loadSector(sector, dockSector ? world.poi(save.dock.id) : null);
+    persist();
+  }
   gameover.style.display = 'none'; overlay.style.display = 'none'; state = 'play';
   hud.toast(`${G.player.name} · ${G.player.bp.className.toUpperCase()} READY`, 2);
+  if (mode === 'open') { const d = world.def; hud.banner(d.name.toUpperCase(), `${'⚠'.repeat(d.danger)} · ${d.desc}`, 4); }
   canvas.focus();
 }
 btn('engage').addEventListener('click', () => {
-  if (state === 'menu' || state === 'dead' || selected !== G.player.bp.id) startRun(selected);
+  if (state === 'menu' || state === 'dead' || selected !== G.player.bp.id || selectedMode !== G.mode) startRun(selected, selectedMode);
   else { overlay.style.display = 'none'; canvas.focus(); } // resumed from the help screen
 });
-btn('relaunch').addEventListener('click', () => startRun(G.player.bp.id));
+btn('relaunch').addEventListener('click', () => startRun(G.player.bp.id, G.mode));
 btn('changeShip').addEventListener('click', () => { gameover.style.display = 'none'; overlay.style.display = 'flex'; selectClass(G.player.bp.id); });
 
 function useModule(i) {
   const p = G.player; if (!p.alive || state !== 'play') return;
+  if (p.cruise.engaged) { nag('MODULES OFFLINE IN CRUISE'); return; }
   p.lockTarget = G.lock;
   const r = p.modules.activate(i);
   const b = document.querySelector(`.mbtn[data-slot="${i}"]`);
@@ -213,6 +381,7 @@ function useModule(i) {
 function handleEvents() {
   const player = G.player;
   for (const e of input.drainEvents()) {
+    if (G.jumping && e !== 'debug') continue;
     if (e.startsWith('route:')) { if (player.alive) player.power.route(e.slice(6)); }
     else if (e.startsWith('module:')) useModule(+e.slice(7));
     else if (e === 'zoom') { rig.zoom = !rig.zoom; document.body.classList.toggle('zoom', rig.zoom); btn('btnZoom').classList.toggle('on', rig.zoom); }
@@ -223,11 +392,14 @@ function handleEvents() {
       hud.toast(player.physics.align ? 'PITCH FOLLOWS AIM' : 'AUTO-LEVEL', 1);
     }
     else if (e === 'lock') cycleLock();
+    else if (e === 'cruise') { if (state === 'play' && player.alive) toggleCruise(); }
+    else if (e === 'map') { if (G.mode === 'open') mapView.toggle(mapState); else nag('MAP IS FOR OPEN WORLD'); }
+    else if (e === 'nav') cycleNav();
     else if (e === 'res') {
       const i = RES_STEPS.findIndex((r) => r >= resScale - 0.01); resScale = RES_STEPS[(i + 1) % RES_STEPS.length];
       renderer.setPixelRatio(resScale); world.setPixelRatio(resScale); resize(); hud.toast(`RENDER SCALE ${resScale}×`, 1);
     }
-    else if (e === 'help') { overlay.style.display = 'flex'; selectClass(player.bp.id); }
+    else if (e === 'help') { overlay.style.display = 'flex'; selectClass(player.bp.id); selectMode(G.mode); }
   }
 }
 
@@ -270,8 +442,32 @@ function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.asp
 addEventListener('resize', resize);
 if (window.visualViewport) visualViewport.addEventListener('resize', resize);
 
+/** Open-world piloting assists: autopilot steering/climb toward the nav target, arrival drop, gates, interdiction. */
+function openWorldFlight(dt, cmd) {
+  const p = G.player, cr = p.cruise;
+  G.autopilot = false;
+  if (G.nav) G.nav = resolveNav(G.nav);
+  if (cr.state === 'on' || cr.state === 'spool') {
+    cr.climb = cmd.lift * 250;
+    if (G.nav && Math.abs(cmd.yaw) < 0.15) {
+      _d.subVectors(G.nav.pos, p.pos);
+      const err = wrapAngle(Math.atan2(-_d.x, -_d.z) - p.physics.yaw);
+      cmd.yaw = clamp(-err * 2.5, -1, 1);
+      cr.climb = clamp(_d.y * 0.6, -350, 350);
+      G.autopilot = true;
+    }
+    if (cr.state === 'on' && G.nav && G.nav.kind !== 'gate') {
+      const stop = G.nav.radius + 1200 + p.physics.speed * 0.8;
+      if (p.pos.distanceTo(G.nav.pos) < stop) cr.drop('arrived');
+    }
+    if (cr.state === 'on' && G.encounters.maybeInterdict(dt)) cr.drop('interdicted');
+  }
+  for (const poi of world.pois) {
+    if (poi.kind === 'gate' && p.pos.distanceTo(poi.pos) < poi.radius * 0.8) { startJump(poi.to); return; }
+  }
+}
+
 const clock = new THREE.Clock();
-const station = { pos: world.station.position, name: 'SHIPYARD', cls: 'sta', offscreen: false };
 const markerList = [];
 
 function step(dt) {
@@ -279,9 +475,12 @@ function step(dt) {
   const player = G.player;
   const raw = input.poll();
   handleEvents();
+  if (G.jumping) { updateJump(dt); rig.update(dt, input.consumeLook(), player); return; }
   const playing = state === 'play' && player.alive;
   const cmd = G.cmd;
   Object.assign(cmd, raw); cmd.target = G.lock;
+  if (playing && G.mode === 'open') openWorldFlight(dt, cmd);
+  if (G.jumping) return;
   player.update(dt, playing ? cmd : IDLE);
   rig.update(dt, input.consumeLook(), player);
   updateLock(dt);
@@ -290,10 +489,15 @@ function step(dt) {
   if (state !== 'menu') {
     for (const s of combat.ships) if (s.ai && s.alive) s.update(dt, s.ai.update(dt));
     combat.update(dt);
+    world.collide(combat.ships, combat, dt);
     combat.sweep();
-    G.director.update(dt);
+    if (G.mode === 'survival') G.director.update(dt);
+    else if (player.alive) G.encounters.update(dt);
+    updateAction(dt, raw);
   }
   G.incoming = combat.incomingMissiles(player, 2500);
+  G.modeText = G.mode === 'open' ? `${world.def.name.toUpperCase()} ${'⚠'.repeat(world.def.danger)}` : G.director.statusText;
+  saveT += dt; if (saveT > 15 && G.mode === 'open' && state === 'play') { saveT = 0; persist(); }
 }
 
 function frame() {
@@ -301,23 +505,43 @@ function frame() {
   const t0 = performance.now();
   const dt = Math.min(clock.getDelta(), 0.05);
   step(dt);
+  const player = G.player;
+  document.body.classList.toggle('cruising', player.cruise.engaged);
   cloakMaterial().uniforms.uTime.value = G.time;
-  world.update(dt, camera, G.player.vel);
+  world.update(dt, camera, player.vel, player.physics.cruising);
   fx.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   fx.update(dt);
-  markerList.length = 0; markerList.push(station);
-  for (const s of combat.ships) if (s.alive && s.team !== G.player.team) markerList.push({ pos: s.pos, name: s.bp.short, cls: 'tgt', offscreen: true, lock: s === G.lock, ship: s });
+  markerList.length = 0;
+  for (const poi of world.pois) {
+    if (poi.kind !== 'station' && poi.kind !== 'gate') continue;
+    const isNav = G.nav && G.nav.id === poi.id;
+    markerList.push({ pos: poi.pos, name: poi.name, cls: 'sta', offscreen: isNav, nav: isNav });
+  }
+  if (G.mode === 'open') for (const m of G.encounters.markers()) { m.nav = G.nav && G.nav.id === m.enc.id; markerList.push(m); }
+  for (const s of combat.ships) {
+    if (!s.alive || s === player) continue;
+    const hostile = s.team !== player.team;
+    if (!hostile && s.pos.distanceTo(player.pos) > 6000) continue;
+    markerList.push({ pos: s.pos, name: s.elite ? s.name : hostile ? s.bp.short : s.name, cls: hostile ? 'tgt' : 'ally', offscreen: hostile, lock: s === G.lock, ship: s });
+  }
   hud.updateMarkers(camera, markerList);
-  hud.updateLead(camera, G.lead, !!G.lock && G.player.alive);
+  hud.updateLead(camera, G.lead, !!G.lock && player.alive && !player.cruise.engaged);
   hud.update(dt, G);
+  if (mapView.open && ((G.time * 4) | 0) !== mapView._tick) { mapView._tick = (G.time * 4) | 0; mapView.draw(); }
   renderer.render(scene, camera);
   G.frameMs = performance.now() - t0;
 }
 
+/* ---------------- boot ---------------- */
+world.load(SECTORS[save.sector] ? save.sector : 'kepler');
+createPlayer(selected);
+G.director.player = G.player;
+G.encounters.reset(world.def);
+placePlayer(save.dock && save.dock.sector === world.def.id ? world.poi(save.dock.id) : null);
 buildClassPicker();
 window.__aegisBooted = true;
 window.__aegis = G;
-G.useModule = useModule; G.startRun = startRun;
+Object.assign(G, { useModule, startRun, setNav, toggleCruise, cycleNav, startJump, dock });
 /** Test hook: advance the simulation without rendering. */
 window.__aegisSim = (seconds, dt = 1 / 30) => { for (let t = 0; t < seconds; t += dt) { step(dt); fx.update(dt); } };
 const engage = btn('engage');

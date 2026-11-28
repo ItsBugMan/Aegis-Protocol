@@ -6,11 +6,10 @@ import { buildPlanet } from './planets.js';
 import { STATION_BUILDERS, buildJumpGate, updateGateShaders } from './structures.js';
 import { CollisionWorld } from './collision.js';
 import { Q } from '../core/quality.js';
-import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 
 /** Live sun direction for the current sector (shared by atmosphere shaders). */
 export const SUN_DIR = new THREE.Vector3(0.55, 0.32, -0.77).normalize();
-const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _w = new THREE.Vector3();
 
 function makeSkyTexture(sky, R) {
   return canvasTex(2048, 1024, (g, w, h) => {
@@ -81,15 +80,40 @@ export class SectorWorld {
       sh.bias = -0.0004; sh.normalBias = 0.6;
       scene.add(this.sun.target);
     }
+    // Lens flare: screen-space glow sprites along the sun → screen-centre axis.
+    // (No pixel read-back, which breaks inside the HDR/MSAA post pipeline on some mobile GPUs.)
+    this.flareEls = [];
     if (Q.flare) {
-      const flareTex = TEX.glow, ring = TEX.ring;
-      this.flare = new Lensflare();
-      this.flare.addElement(new LensflareElement(flareTex, 380, 0, new THREE.Color(1.2, 1.1, 1.0)));
-      this.flare.addElement(new LensflareElement(ring, 120, 0.25, new THREE.Color(0.25, 0.35, 0.5)));
-      this.flare.addElement(new LensflareElement(flareTex, 70, 0.5, new THREE.Color(0.3, 0.45, 0.35)));
-      this.flare.addElement(new LensflareElement(ring, 220, 0.8, new THREE.Color(0.2, 0.25, 0.4)));
-      this.flare.addElement(new LensflareElement(flareTex, 40, 1.0, new THREE.Color(0.5, 0.3, 0.2)));
-      this.sunCore.add(this.flare);
+      const els = [[TEX.flare, 0.2, 0, [1.0, 0.95, 0.85]], [TEX.ring, 0.11, 0.25, [0.25, 0.35, 0.5]], [TEX.glow, 0.06, 0.5, [0.3, 0.45, 0.35]],
+        [TEX.ring, 0.2, 0.8, [0.2, 0.25, 0.4]], [TEX.glow, 0.035, 1.0, [0.5, 0.3, 0.2]], [TEX.glow, 0.09, 1.25, [0.18, 0.22, 0.35]]];
+      for (const [map, size, t, c] of els) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true, toneMapped: false }));
+        sp.userData = { size, t, c: new THREE.Color(c[0], c[1], c[2]) }; sp.renderOrder = 999; sp.frustumCulled = false; sp.visible = false;
+        scene.add(sp); this.flareEls.push(sp);
+      }
+    }
+  }
+  updateFlare(cam) {
+    if (!this.flareEls.length) return;
+    const sunNdc = _v.copy(this.sunCore.position).project(cam);
+    let k = sunNdc.z < 1 ? 1 - Math.max(0, Math.max(Math.abs(sunNdc.x), Math.abs(sunNdc.y)) - 0.85) / 0.35 : 0;
+    if (k > 0) {   // hidden behind a planet?
+      _v2.copy(SUN_DIR);
+      for (const p of this.pois) {
+        if (p.kind !== 'planet') continue;
+        const toC = _w.subVectors(p.pos, cam.position), along = toC.dot(_v2);
+        if (along > 0 && toC.lengthSq() - along * along < p.radius * p.radius) { k = 0; break; }
+      }
+    }
+    k = Math.max(0, Math.min(1, k));
+    const h = 2 * 10 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+    for (const sp of this.flareEls) {
+      sp.visible = k > 0.01; if (!sp.visible) continue;
+      const u = sp.userData, f = 1 - 2 * u.t;
+      _w.set(sunNdc.x * f, sunNdc.y * f, 0.5).unproject(cam).sub(cam.position).normalize();
+      sp.position.copy(cam.position).addScaledVector(_w, 10);
+      sp.scale.setScalar(u.size * h);
+      sp.material.color.copy(u.c).multiplyScalar(k);
     }
   }
   /** Keep the shadow frustum centred on what the camera is looking at. */
@@ -283,6 +307,7 @@ export class SectorWorld {
     this.stars.position.copy(cam.position);
     this.sunCore.position.copy(cam.position).addScaledVector(SUN_DIR, 70000);
     this.sunHalo.position.copy(this.sunCore.position);
+    this.updateFlare(cam);
     for (const u of this.updaters) u(dt, this.t);
     updateGateShaders(this.t);
     for (const field of this.fields) for (const { mesh, data } of field) {

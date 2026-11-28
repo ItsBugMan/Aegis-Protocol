@@ -465,7 +465,7 @@ function handleEvents() {
     else if (e === 'debug') { document.body.classList.toggle('dbg'); btn('dbgBtn').classList.toggle('on'); }
     else if (e === 'align') {
       player.physics.align = !player.physics.align; const b = btn('alignBtn');
-      b.textContent = player.physics.align ? 'PITCH:AIM' : 'PITCH:LVL'; b.classList.toggle('on', player.physics.align);
+      b.classList.toggle('on', player.physics.align);
       hud.toast(player.physics.align ? 'PITCH FOLLOWS AIM' : 'AUTO-LEVEL', 1);
     }
     else if (e === 'lock') cycleLock();
@@ -523,7 +523,15 @@ function updateLock(dt) {
 }
 
 /* ---------------- loop ---------------- */
-function resize() { pipeline.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+/** HUD scale factor from the real viewport, so controls never pile up on small or short screens. */
+function layoutHud() {
+  const W = innerWidth, H = innerHeight, portrait = H > W * 1.1;
+  const s = portrait ? Math.min(W / 430, H / 860) : Math.min(W / 900, H / 440);
+  document.documentElement.style.setProperty('--s', Math.max(0.55, Math.min(1.25, s)).toFixed(3));
+  document.body.classList.toggle('portrait', portrait);
+}
+function resize() { pipeline.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); layoutHud(); }
+layoutHud();
 addEventListener('resize', resize);
 if (window.visualViewport) visualViewport.addEventListener('resize', resize);
 

@@ -67,6 +67,7 @@ export class HUD {
     this.markerEls = [];
     this.el.title = $('shipTitle'); this.el.fxLine = $('fxLine');
     this.el.rowBrd = $('rowBrd'); this.el.rowTorp = $('rowTorp'); this.el.torpLbl = $('torpLbl');
+    this.el.fireRing = document.querySelector('#btnFire .ring'); this.el.brdRing = document.querySelector('#btnBrd .ring'); this.el.torpRing = document.querySelector('#btnTorp .ring');
     this.el.mis = $('misTxt'); this.el.wing = $('wingTxt'); this.el.cruise = $('cruiseInd'); this.el.nav = $('navTxt'); this.el.act = $('btnAct'); this.el.actLbl = $('actLbl');
     this.mods = [...document.querySelectorAll('.mbtn')].map((b) => ({ b, n: b.querySelector('.n'), cd: b.querySelector('.cdv') }));
   }
@@ -84,6 +85,11 @@ export class HUD {
       m.b.style.visibility = slot ? 'visible' : 'hidden';
       if (slot) { m.n.textContent = slot.def.short; m.b.title = `${MODULE_KEYS[i]} · ${slot.def.name}: ${slot.def.desc}`; }
     });
+  }
+  ring(el, frac, hot = false) {
+    const v = Math.round(Math.max(0, Math.min(1, frac)) * 100);
+    if (el._v !== v) { el._v = v; el.style.setProperty('--p', v + '%'); }
+    if (el._hot !== hot) { el._hot = hot; el.classList.toggle('hot', hot); }
   }
   updateModules(player) {
     player.modules.slots.forEach((slot, i) => {
@@ -167,6 +173,10 @@ export class HUD {
     // bars every frame
     for (const s of SYS) this.pw[s].i.style.transform = `scaleX(${(power.level[s] / 100).toFixed(3)})`;
     this.el.heatI.style.transform = `scaleX(${(weapons.heat / 100).toFixed(3)})`;
+    // cooldown rings on the touch weapon buttons
+    this.ring(this.el.fireRing, weapons.heat / 100, weapons.overheated);
+    if (weapons.broadside) this.ring(this.el.brdRing, weapons.brdReload / weapons.broadside.reload);
+    if (weapons.launcher) this.ring(this.el.torpRing, weapons.launchReload / weapons.launcher.reload);
     if (weapons.broadside) this.el.brdI.style.transform = `scaleX(${(1 - weapons.brdReload / weapons.broadside.reload).toFixed(3)})`;
     if (weapons.launcher) this.el.torpI.style.transform = `scaleX(${(1 - weapons.launchReload / weapons.launcher.reload).toFixed(3)})`;
     this.el.hullI.style.transform = `scaleX(${player.hullFrac.toFixed(3)})`;

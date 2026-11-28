@@ -49,16 +49,13 @@
     <div id="ocLine">ROUTE TWICE → OVERCHARGE</div>
     <div class="kv"><span>SPD</span><span id="spd">0 m/s</span></div>
     <div class="kv"><span>THR / ALT</span><span id="thr">0% · 0 m</span></div>
-    <div class="kv"><span>HEAT</span><span id="heatTxt">0%</span></div>
-    <div class="bar mini" id="heatBar"><i style="transform:scaleX(0)"></i></div>
+    <div id="rowHeat"><div class="kv"><span>HEAT</span><span id="heatTxt">0%</span></div>
+    <div class="bar mini" id="heatBar"><i style="transform:scaleX(0)"></i></div></div>
     <div id="rowBrd"><div class="kv"><span>BROADSIDE</span><span id="brdTxt">READY</span></div>
     <div class="bar mini" id="brdBar"><i style="transform:scaleX(1)"></i></div></div>
     <div id="rowTorp"><div class="kv"><span id="torpLbl">TORPEDO</span><span id="torpTxt">READY</span></div>
     <div class="bar mini" id="torpBar"><i style="transform:scaleX(1)"></i></div></div>
     <div id="fxLine"></div>
-    <div id="navTxt"></div>
-    <div id="misTxt"></div>
-    <div id="wingTxt"></div>
     <div class="kv wave"><span id="waveTxt">WAVE 1</span><span id="scoreTxt">0</span></div>
   </div>
 
@@ -78,6 +75,7 @@
       <div class="bar" id="tgtHull"><i style="transform:scaleX(1)"></i></div>
     </div>
   </div>
+  <div id="ticker"><div id="misTxt"></div><div id="navTxt"></div><div id="wingTxt"></div></div>
   <div id="mslWarn">⚠ MISSILE WARNING</div>
   <div id="cruiseInd"></div>
   <button class="btn" id="btnAct" style="display:none"><span id="actLbl">DOCK</span><i></i></button>
@@ -89,7 +87,7 @@
     <button class="tbtn" id="navBtn">NAV</button>
     <button class="tbtn" id="wingBtn">WING</button>
     <button class="tbtn" id="autoBtn">AUTO</button>
-    <button class="tbtn" id="alignBtn">PITCH:LVL</button>
+    <button class="tbtn" id="alignBtn">PITCH</button>
     <button class="tbtn" id="dbgBtn">DBG</button>
     <button class="tbtn" id="helpBtn">?</button>
   </div>
@@ -115,9 +113,9 @@
   <button class="btn" id="btnCruise">CRUISE</button>
   <button class="btn" id="btnUp">UP</button>
   <button class="btn" id="btnDn">DOWN</button>
-  <button class="btn" id="btnFire">FIRE</button>
-  <button class="btn" id="btnBrd">BRDSD</button>
-  <button class="btn" id="btnTorp">TORP</button>
+  <button class="btn" id="btnFire"><i class="ring"></i><span>FIRE</span></button>
+  <button class="btn" id="btnBrd"><i class="ring"></i><span>BRDSD</span></button>
+  <button class="btn" id="btnTorp"><i class="ring"></i><span>TORP</span></button>
   <button class="btn" id="btnZoom">ZOOM</button>
   <button class="btn" id="btnLock">LOCK</button>
   <div id="modRow">

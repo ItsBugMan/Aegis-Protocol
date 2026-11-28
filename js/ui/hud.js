@@ -3,6 +3,8 @@ import { lerp } from '../core/utils.js';
 import { GAME } from '../config/game.js';
 import { SYS, SYS_NAME } from '../ship/powerSystem.js';
 import { FACINGS } from '../ship/shields.js';
+import { EFFECTS } from '../config/modules.js';
+import { MODULE_KEYS } from '../ship/modules.js';
 
 const _v = new THREE.Vector3();
 const FACING_ANGLE = { fore: 0, stbd: Math.PI / 2, aft: Math.PI, port: Math.PI * 1.5 };
@@ -63,6 +65,33 @@ export class HUD {
     this.targetDiag = makeShieldDiag($('tgtDiag'), 46);
     this.timer = 0; this.dbgTimer = 0; this.toastT = 0; this.bannerT = 0; this.fps = 60; this.frameMs = 16;
     this.markerEls = [];
+    this.el.title = $('shipTitle'); this.el.fxLine = $('fxLine');
+    this.el.rowBrd = $('rowBrd'); this.el.rowTorp = $('rowTorp'); this.el.torpLbl = $('torpLbl');
+    this.mods = [...document.querySelectorAll('.mbtn')].map((b) => ({ b, n: b.querySelector('.n'), cd: b.querySelector('.cdv') }));
+  }
+  /** Configure class-specific HUD parts for a (new) player ship. */
+  setPlayer(player) {
+    this.el.title.textContent = `${player.name} · ${player.bp.className.toUpperCase()}`;
+    const w = player.weapons;
+    this.el.rowBrd.style.display = w.broadside ? '' : 'none';
+    this.el.rowTorp.style.display = w.launcher ? '' : 'none';
+    if (w.launcher) this.el.torpLbl.textContent = w.launcher.name.toUpperCase();
+    document.getElementById('btnBrd').classList.toggle('na', !w.broadside);
+    document.getElementById('btnTorp').classList.toggle('na', !w.launcher);
+    this.mods.forEach((m, i) => {
+      const slot = player.modules.slots[i];
+      m.b.style.visibility = slot ? 'visible' : 'hidden';
+      if (slot) { m.n.textContent = slot.def.short; m.b.title = `${MODULE_KEYS[i]} · ${slot.def.name}: ${slot.def.desc}`; }
+    });
+  }
+  updateModules(player) {
+    player.modules.slots.forEach((slot, i) => {
+      const m = this.mods[i]; if (!m) return;
+      const frac = slot.on ? 0 : slot.cd / slot.def.cd;
+      m.cd.style.setProperty('--p', (frac * 100).toFixed(1) + '%');
+      m.b.classList.toggle('active', player.modules.isActive(slot));
+      m.b.classList.toggle('cooling', frac > 0);
+    });
   }
   toast(msg, t = 1.8) { this.el.toast.textContent = msg; this.el.toast.classList.add('on'); this.toastT = t; }
   banner(title, sub, t = 3) {
@@ -105,7 +134,7 @@ export class HUD {
         sx = W / 2 + Math.cos(a) * k; sy = H / 2 - Math.sin(a) * k;
         m.arr.style.transform = `rotate(${(-a).toFixed(3)}rad)`;
       }
-      const cls = `marker ${it.cls}${on ? '' : ' off'}${it.lock ? ' lock' : ''}`;
+      const cls = `marker ${it.cls}${on ? '' : ' off'}${it.lock ? ' lock' : ''}${it.ship && it.ship.mods.marked ? ' marked' : ''}${it.ship && it.ship.mods.disrupted ? ' jammed' : ''}`;
       if (cls !== m.cls) { m.d.className = cls; m.cls = cls; }
       if (!m.shown) { m.d.style.display = 'block'; m.shown = true; }
       m.d.style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px)`;
@@ -137,11 +166,12 @@ export class HUD {
     // bars every frame
     for (const s of SYS) this.pw[s].i.style.transform = `scaleX(${(power.level[s] / 100).toFixed(3)})`;
     this.el.heatI.style.transform = `scaleX(${(weapons.heat / 100).toFixed(3)})`;
-    this.el.brdI.style.transform = `scaleX(${(1 - weapons.brdReload / weapons.broadside.reload).toFixed(3)})`;
-    this.el.torpI.style.transform = `scaleX(${(1 - weapons.launchReload / weapons.launcher.reload).toFixed(3)})`;
+    if (weapons.broadside) this.el.brdI.style.transform = `scaleX(${(1 - weapons.brdReload / weapons.broadside.reload).toFixed(3)})`;
+    if (weapons.launcher) this.el.torpI.style.transform = `scaleX(${(1 - weapons.launchReload / weapons.launcher.reload).toFixed(3)})`;
     this.el.hullI.style.transform = `scaleX(${player.hullFrac.toFixed(3)})`;
     this.playerDiag.set(player.shields, player.hullFrac, dt);
     const lock = G.lock;
+    this.updateModules(player);
     this.el.tgt.style.display = lock ? 'block' : 'none';
     if (lock) { this.targetDiag.set(lock.shields, lock.hullFrac, dt); this.el.tHullI.style.transform = `scaleX(${lock.hullFrac.toFixed(3)})`; }
 
@@ -169,6 +199,8 @@ export class HUD {
     this.el.heatBar.classList.toggle('hot', weapons.overheated);
     this.el.brdTxt.textContent = weapons.brdReload > 0 ? `${weapons.brdReload.toFixed(1)}s` : 'READY';
     this.el.torpTxt.textContent = weapons.launchReload > 0 ? `${weapons.launchReload.toFixed(1)}s` : lock ? 'READY' : 'NO LOCK';
+    const labels = []; for (const id of player.effects.keys()) labels.push(EFFECTS[id].label);
+    this.el.fxLine.textContent = labels.join(' · ');
     this.el.hullTxt.textContent = `${Math.round(player.hullFrac * 100)}%`;
     this.el.wave.textContent = director.statusText;
     this.el.score.textContent = `${G.score} · ${G.kills} kills`;
@@ -176,7 +208,8 @@ export class HUD {
     this.el.msl.style.display = G.incoming > 0 ? 'block' : 'none';
     if (G.incoming > 0) this.el.msl.textContent = `⚠ MISSILE WARNING ×${G.incoming}`;
     if (lock) {
-      this.el.tName.textContent = `${lock.name} · ${lock.bp.short}`;
+      const st = []; if (lock.mods.marked) st.push('MARKED'); if (lock.mods.disrupted) st.push('JAMMED');
+      this.el.tName.textContent = `${lock.name} · ${lock.bp.short}${st.length ? ' · ' + st.join(' ') : ''}`;
       this.el.tDist.textContent = `${(lock.pos.distanceTo(player.pos) * mpu / 1000).toFixed(2)} km · ${Math.round(lock.hull)} HP`;
     }
     if (document.body.classList.contains('dbg')) {

@@ -22,14 +22,15 @@ export class ShipController {
     this.vel.copy(this.fwd).multiplyScalar(this.bp.maxSpeed * speedFrac);
     this.euler.set(0, yaw, 0); this.obj.quaternion.setFromEuler(this.euler); this.obj.updateMatrixWorld(true);
   }
-  update(dt, cmd, power) {
-    const bp = this.bp, eng = power.m.eng, burn = power.oc === 'eng' ? bp.burnMul : 1;
+  update(dt, cmd, power, mods) {
+    const bp = this.bp, burn = power.oc === 'eng' ? bp.burnMul : 1;
+    const eng = power.m.eng * (mods ? mods.speed : 1), turn = mods ? mods.turn : 1, anchored = mods && mods.anchored;
     this.burning = burn > 1;
-    const thrIn = this.burning ? Math.max(cmd.thrust, 1) : cmd.thrust;
+    const thrIn = anchored ? 0 : this.burning ? Math.max(cmd.thrust, 1) : cmd.thrust;
     this.throttle = approach(this.throttle, thrIn, bp.throttleSpool * dt * (this.burning ? 3 : 1));
-    this.lift = approach(this.lift, cmd.lift, bp.liftSpool * dt);
+    this.lift = approach(this.lift, anchored ? 0 : cmd.lift, bp.liftSpool * dt);
 
-    const yawTarget = -cmd.yaw * bp.yawMax * eng * (this.burning ? 0.6 : 1);
+    const yawTarget = -cmd.yaw * bp.yawMax * power.m.eng * turn * (this.burning ? 0.6 : 1);
     this.yawRate = damp(this.yawRate, yawTarget, bp.yawResponse, dt);
     this.yaw += this.yawRate * dt;
 
@@ -53,6 +54,7 @@ export class ShipController {
     vu += this.lift * bp.liftAccel * eng * dt;
     vu -= vu * (bp.liftAccel / bp.liftMax) * dt;
     this.vel.copy(this.fwd).multiplyScalar(vf).addScaledVector(this.right, vr).addScaledVector(this.up, vu);
+    if (anchored) this.vel.multiplyScalar(Math.max(0, 1 - 1.2 * dt)); // anchor thrusters hold position
     this.pos.addScaledVector(this.vel, dt);
 
     const spdFrac = clamp(Math.abs(vf) / bp.maxSpeed, 0, 1);

@@ -46,15 +46,23 @@ export class WeaponSystem {
   }
   spread(d, s) { d.x += (Math.random() - 0.5) * s * 2; d.y += (Math.random() - 0.5) * s * 2; d.z += (Math.random() - 0.5) * s * 2; return d.normalize(); }
 
+  /** Firing anything drops a cloak. */
+  reveal() { if (this.ship.mods.cloaked) { this.ship.removeEffect('cloak'); this.emit('decloak'); } }
+  /** Queue a guided salvo from the launchers (used by modules). Returns false if the hull has none. */
+  salvo(def, target, count) {
+    const L = this.ship.model.launchers; if (!L.length) return false;
+    for (let i = 0; i < count; i++) this.queue.push({ launcher: L[i % L.length], at: i * def.gap, def, target });
+    return true;
+  }
   update(dt, cmd) {
-    const ship = this.ship, model = ship.model, mul = ship.power.m.wep, aim = cmd.aimPoint;
+    const ship = this.ship, model = ship.model, mods = ship.mods, mul = ship.power.m.wep * mods.dmgOut, aim = cmd.aimPoint;
     const P = this.primary, BR = this.broadside;
     this.bearingCount = 0;
     if (P) for (const t of model.primary) { this.aimTurret(t, aim, P.slew * (0.7 + 0.3 * mul), dt); if (t.bearing) this.bearingCount++; }
     if (BR) for (const t of model.broadside) this.aimTurret(t, aim, BR.slew, dt);
 
     this.cd -= dt; this.railCd -= dt;
-    this.brdReload = Math.max(0, this.brdReload - dt * mul);
+    this.brdReload = Math.max(0, this.brdReload - dt * ship.power.m.wep * mods.brdReloadMul);
     this.launchReload = Math.max(0, this.launchReload - dt);
     if (P) {
       this.heat = Math.max(0, this.heat - P.heatRecover * mul * dt);
@@ -106,20 +114,22 @@ export class WeaponSystem {
       if (q.launcher) {
         q.launcher.getWorldPosition(_mz);
         q.launcher.getWorldDirection(_dir).negate();
-        this.combat.launchMissile(ship, _mz, _dir, q.def, q.target);
+        this.reveal();
+        this.combat.launchMissile(ship, _mz, _dir, q.def, q.target, mods.dmgOut);
         continue;
       }
       const d = this.spread(this.muzzle(q.t, _mz), q.def.spread);
-      this.combat.fireBolt(ship, q.def.style, _mz, d, q.def.speed, q.def.life, q.def.damage * mul);
+      this.reveal();
+      this.combat.fireBolt(ship, q.def.style, _mz, d, q.def.speed * mods.boltSpeed, q.def.life, q.def.damage * mul);
       this.emit('recoil', q.def === BR ? 1.4 : 0.6);
     }
     // ---- point defense vs incoming missiles
     if (this.pd) {
       this.pdCd -= dt;
-      if (this.pdCd <= 0) {
-        const m = this.combat.nearestHostileMissile(ship, this.pd.range);
+      if (this.pdCd <= 0 && !mods.cloaked) {
+        const m = this.combat.nearestHostileMissile(ship, this.pd.range * mods.pdRange);
         if (m) {
-          this.pdCd = this.pd.interval;
+          this.pdCd = this.pd.interval / mods.pdRate;
           const turrets = model.broadside.length ? model.broadside : model.primary;
           let best = null, bd = Infinity;
           for (const t of turrets) { t.group.getWorldPosition(_v); const dd = _v.distanceToSquared(m.pos); if (dd < bd) { bd = dd; best = t; } }
@@ -135,7 +145,8 @@ export class WeaponSystem {
     const ship = this.ship, R = WEAPONS.railgun;
     _start.copy(ship.model.prowLocal); ship.model.root.localToWorld(_start);
     _dir.copy(aim).sub(_start).normalize();
-    this.combat.fireRail(ship, _start, _dir, R.range, R.damage * this.railScale * ship.power.m.wep);
+    this.reveal();
+    this.combat.fireRail(ship, _start, _dir, R.range * ship.mods.boltSpeed, R.damage * this.railScale * ship.power.m.wep * ship.mods.dmgOut);
     this.emit('recoil', 4);
   }
 }

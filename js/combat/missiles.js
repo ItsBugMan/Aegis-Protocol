@@ -18,7 +18,7 @@ export class MissileSystem {
     scene.add(this.mesh);
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.s = new THREE.Vector3();
   }
-  launch(owner, pos, dir, def, target) {
+  launch(owner, pos, dir, def, target, dmgMul = 1) {
     let m = this.items.find((x) => !x.alive);
     if (!m) {
       if (this.items.length >= this.max) return;
@@ -26,7 +26,7 @@ export class MissileSystem {
     }
     m.alive = true; m.owner = owner; m.team = owner.team; m.def = def; m.target = target;
     m.pos.copy(pos); m.dir.copy(dir); m.vel.copy(dir).multiplyScalar(def.speed * 0.35).add(owner.vel);
-    m.life = def.life; m.trail = 0; m.arm = 0.6;
+    m.life = def.life; m.trail = 0; m.arm = 0.6; m.damage = def.damage * dmgMul;
     this.fx.burst(pos, 8, 30, 0.4, 8, 18, 1, 0.8, 0.5, owner.vel, 3);
   }
   kill(m, explode = true) {
@@ -39,6 +39,7 @@ export class MissileSystem {
       if (!m.alive) continue;
       m.life -= dt; m.arm -= dt;
       if (m.life <= 0) { this.kill(m); continue; }
+      if (m.target && (!m.target.alive || m.target.mods.cloaked)) m.target = null;
       const def = m.def, t = m.target;
       // steer toward a lead point once the launch boost is over
       const speed = m.vel.length() || 1;
@@ -54,7 +55,7 @@ export class MissileSystem {
       _prev.copy(m.pos); m.pos.addScaledVector(m.vel, dt);
       // impact
       const hit = combat.hitTestShips(m.team, _prev, m.pos, def.radius * 0.5, _hit);
-      if (hit) { combat.applyHit(hit, def.damage, _hit, m.owner, 'missile'); this.kill(m); continue; }
+      if (hit) { combat.applyHit(hit, m.damage, _hit, m.owner, 'missile'); this.kill(m); continue; }
       // trail
       m.trail += dt * 40;
       while (m.trail >= 1) {

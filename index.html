@@ -42,7 +42,7 @@
   <div class="dmg" id="dmgT"></div><div class="dmg" id="dmgB"></div><div class="dmg" id="dmgL"></div><div class="dmg" id="dmgR"></div>
 
   <div id="status" class="panel">
-    <div class="ttl">AEGIS-01 · DREADNOUGHT</div>
+    <div class="ttl" id="shipTitle">AEGIS-01</div>
     <div class="pw wep" id="pw-wep"><span class="lbl">WEP</span><div class="bar"><i></i><b></b></div><span class="val">50</span></div>
     <div class="pw shd" id="pw-shd"><span class="lbl">SHD</span><div class="bar"><i></i><b></b></div><span class="val">50</span></div>
     <div class="pw eng" id="pw-eng"><span class="lbl">ENG</span><div class="bar"><i></i><b></b></div><span class="val">50</span></div>
@@ -51,10 +51,11 @@
     <div class="kv"><span>THR / ALT</span><span id="thr">0% · 0 m</span></div>
     <div class="kv"><span>HEAT</span><span id="heatTxt">0%</span></div>
     <div class="bar mini" id="heatBar"><i style="transform:scaleX(0)"></i></div>
-    <div class="kv"><span>BROADSIDE</span><span id="brdTxt">READY</span></div>
-    <div class="bar mini" id="brdBar"><i style="transform:scaleX(1)"></i></div>
-    <div class="kv"><span>TORPEDO</span><span id="torpTxt">READY</span></div>
-    <div class="bar mini" id="torpBar"><i style="transform:scaleX(1)"></i></div>
+    <div id="rowBrd"><div class="kv"><span>BROADSIDE</span><span id="brdTxt">READY</span></div>
+    <div class="bar mini" id="brdBar"><i style="transform:scaleX(1)"></i></div></div>
+    <div id="rowTorp"><div class="kv"><span id="torpLbl">TORPEDO</span><span id="torpTxt">READY</span></div>
+    <div class="bar mini" id="torpBar"><i style="transform:scaleX(1)"></i></div></div>
+    <div id="fxLine"></div>
     <div class="kv wave"><span id="waveTxt">WAVE 1</span><span id="scoreTxt">0</span></div>
   </div>
 
@@ -108,6 +109,12 @@
   <button class="btn" id="btnTorp">TORP</button>
   <button class="btn" id="btnZoom">ZOOM</button>
   <button class="btn" id="btnLock">LOCK</button>
+  <div id="modRow">
+    <button class="mbtn" data-slot="0"><span class="k">Q</span><span class="n">—</span><i class="cdv"></i></button>
+    <button class="mbtn" data-slot="1"><span class="k">E</span><span class="n">—</span><i class="cdv"></i></button>
+    <button class="mbtn" data-slot="2"><span class="k">R</span><span class="n">—</span><i class="cdv"></i></button>
+    <button class="mbtn" data-slot="3"><span class="k">F</span><span class="n">—</span><i class="cdv"></i></button>
+  </div>
   <div id="powerRow">
     <button class="pbtn wep" data-sys="wep"><small>1</small>WEP<span class="cd"></span></button>
     <button class="pbtn shd" data-sys="shd"><small>2</small>SHD<span class="cd"></span></button>
@@ -119,30 +126,37 @@
 <div id="overlay" class="ovl">
   <div class="card panel">
     <h1>AEGIS PROTOCOL</h1>
-    <h2>MILESTONE 2 · HOLD THE LINE AGAINST THE RED TALON</h2>
-    <div class="cols">
-      <div><b>TOUCH</b>
-        Left side: drag to move (thrust / turn)<br>
-        UP / DOWN: vertical thrusters<br>
-        Right side: drag to look and aim, pinch to zoom<br>
-        FIRE: plasma cannons · BRDSD: broadside<br>
-        TORP: heavy torpedoes at your lock<br>
-        LOCK: cycle targets · ZOOM: tactical zoom<br>
-        WEP / SHD / ENG: route power, tap again to overcharge · BAL: rebalance
+    <h2>MILESTONE 3 · CHOOSE YOUR WARSHIP</h2>
+    <div id="classGrid"></div>
+    <div id="classInfo"></div>
+    <details id="controls">
+      <summary>CONTROLS &amp; COMBAT GUIDE</summary>
+      <div class="cols">
+        <div><b>TOUCH</b>
+          Left side: drag to move (thrust / turn)<br>
+          UP / DOWN: vertical thrusters<br>
+          Right side: drag to look and aim, pinch to zoom<br>
+          FIRE: main guns · BRDSD: broadside<br>
+          TORP: guided launcher at your lock<br>
+          Four module buttons (above the power row)<br>
+          LOCK: cycle targets · ZOOM: tactical zoom<br>
+          WEP / SHD / ENG: route power, tap again to overcharge · BAL: rebalance
+        </div>
+        <div><b>DESKTOP</b>
+          W / S: thrust · A / D: turn<br>
+          Space / Shift (or C): ascend / descend<br>
+          Mouse: look (click to lock the pointer, Esc to release)<br>
+          Left click: fire · Right click or X: broadside<br>
+          G: launcher · Q / E / R / F: modules<br>
+          Tab: cycle lock · Z: zoom · Wheel: distance<br>
+          1 / 2 / 3: route power, again to overcharge · 4: balance<br>
+          T: pitch mode · F3 or P: debug
+        </div>
       </div>
-      <div><b>DESKTOP</b>
-        W / S: thrust · A / D: turn<br>
-        Space / Shift (or C): ascend / descend<br>
-        Mouse: look (click to lock the pointer, Esc to release)<br>
-        Left click: fire · Right click or X: broadside<br>
-        G: torpedoes · Tab: cycle lock · Z: zoom · Wheel: distance<br>
-        1 / 2 / 3: route power, again to overcharge · 4: balance<br>
-        T: pitch mode · F3 or P: debug
-      </div>
-    </div>
-    <p><b>Combat:</b> Shields have four facings (fore, starboard, aft, port), shown under your ship. Turn a fresh facing toward the enemy when one drops.
-      SHD power reduces shield damage and speeds regen; SHD overcharge absorbs everything for 7s. WEP overcharge = piercing railgun, ENG overcharge = emergency burn.
-      Put the reticle on the <b>◆ lead marker</b> of your lock and the guns aim for you. Point defense shoots down missiles automatically.</p>
+      <p><b>Combat:</b> Shields have four facings (fore, starboard, aft, port), shown under your ship. Turn a fresh facing toward the enemy when one drops.
+        SHD power reduces shield damage and speeds regen; SHD overcharge absorbs everything for 7s. WEP overcharge = piercing railgun, ENG overcharge = emergency burn.
+        Put the reticle on the <b>◆ lead marker</b> of your lock and the guns aim for you. Point defense shoots down missiles automatically.</p>
+    </details>
     <button id="engage" disabled>LOADING…</button>
   </div>
 </div>
@@ -151,7 +165,7 @@
     <h1>AEGIS-01 LOST</h1>
     <h2>THE RED TALON HOLDS THE SECTOR</h2>
     <p id="goStats"></p>
-    <button id="relaunch">RELAUNCH</button>
+    <div class="btnRow"><button id="relaunch">RELAUNCH</button><button id="changeShip">CHANGE SHIP</button></div>
   </div>
 </div>
 <div id="err"></div>

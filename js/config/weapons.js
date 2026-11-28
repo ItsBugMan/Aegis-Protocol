@@ -19,6 +19,26 @@ export const WEAPONS = {
     heatPerVolley: 6, heatRecover: 12, overheatResume: 30,
     speed: 900, life: 2.2, damage: 11, spread: 0.006, slew: 2.2,
   },
+  heavyAutocannon: {
+    name: 'Heavy Autocannon', style: 'light', interval: 0.22, burst: 2, burstGap: 0.07,
+    heatPerVolley: 5, heatRecover: 13, overheatResume: 30,
+    speed: 1100, life: 2.2, damage: 7, spread: 0.007, slew: 1.8,
+  },
+  raiderPlasma: {
+    name: 'Raider Plasma', style: 'light', interval: 0.9, burst: 3, burstGap: 0.09,
+    heatPerVolley: 7, heatRecover: 14, overheatResume: 30,
+    speed: 1000, life: 2.2, damage: 18, spread: 0.004, slew: 2.6,
+  },
+  kineticRail: {
+    name: 'Kinetic Railgun', style: 'heavy', interval: 1.5, burst: 1, burstGap: 0,
+    heatPerVolley: 14, heatRecover: 10, overheatResume: 30,
+    speed: 2400, life: 2.6, damage: 55, spread: 0.0006, slew: 1.1,
+  },
+  pulseLaser: {
+    name: 'Pulse Laser', style: 'light', interval: 0.18, burst: 1, burstGap: 0,
+    heatPerVolley: 5, heatRecover: 14, overheatResume: 30,
+    speed: 1500, life: 1.5, damage: 5, spread: 0.002, slew: 2.0,
+  },
   // ---- broadside batteries (side salvo) ----
   broadsidePlasma: {
     name: 'Broadside Plasma Battery', style: 'heavy', reload: 4.5,

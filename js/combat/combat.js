@@ -33,16 +33,41 @@ export class CombatManager {
       scene.add(core, halo); this.beams.push({ core, halo, t: 0, len: 0 });
     }
     this._boltTest = (b, prev) => this.boltTest(b, prev);
+    // module link beams (repair beam, shield tether) — drawn on demand each frame
+    this.links = []; this.linksUsed = 0;
+  }
+  drawLink(a, b, kind) {
+    let L = this.links[this.linksUsed];
+    if (!L) {
+      const geo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true); geo.translate(0, 0.5, 0);
+      L = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      L.frustumCulled = false; this.scene.add(L); this.links.push(L);
+    }
+    this.linksUsed++;
+    const c = kind === 'heal' ? [0.3, 1, 0.5] : [0.4, 0.75, 1];
+    L.material.color.setRGB(c[0], c[1], c[2]);
+    L.material.opacity = 0.55 + Math.sin(performance.now() * 0.02) * 0.25;
+    _v.subVectors(b.pos, a.pos); const len = _v.length();
+    L.position.copy(a.pos); L.quaternion.setFromUnitVectors(AXIS_Y, _v.divideScalar(len || 1));
+    L.scale.set(2.5, len, 2.5); L.visible = true;
+    if (Math.random() < 0.5) {
+      const t = Math.random();
+      _v2.copy(a.pos).lerp(b.pos, kind === 'drain' ? 1 - t * t : t * t);
+      this.fx.spawn(_v2, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, 0.5, 10, 4, c[0], c[1], c[2], 1);
+    }
   }
   on(fn) { this.listeners.push(fn); }
   emit(type, e) { for (const f of this.listeners) f(type, e); }
 
   addShip(s) { this.ships.push(s); return s; }
+  /** Nearest visible hostile. Cloaked ships are only detected inside 300 units. */
   nearestHostile(ship, maxDist = Infinity) {
     let best = null, bd = maxDist * maxDist;
     for (const s of this.ships) {
       if (!s.alive || s.team === ship.team) continue;
-      const d = s.pos.distanceToSquared(ship.pos); if (d < bd) { bd = d; best = s; }
+      const d = s.pos.distanceToSquared(ship.pos);
+      if (s.mods.cloaked && d > 300 * 300) continue;
+      if (d < bd) { bd = d; best = s; }
     }
     return best;
   }
@@ -68,7 +93,7 @@ export class CombatManager {
     this.fx.burst(pos, style === 'heavy' ? 8 : 4, style === 'heavy' ? 40 : 30, style === 'heavy' ? 0.25 : 0.18,
       style === 'heavy' ? 8 : 6, style === 'heavy' ? 20 : 14, c[0], c[1], c[2], owner.vel, 4);
   }
-  launchMissile(owner, pos, dir, def, target) { this.missiles.launch(owner, pos, dir, def, target); }
+  launchMissile(owner, pos, dir, def, target, dmgMul = 1) { this.missiles.launch(owner, pos, dir, def, target, dmgMul); }
   fireRail(owner, start, dir, range, damage) {
     _end.copy(start).addScaledVector(dir, range);
     for (const s of this.ships) {
@@ -151,6 +176,8 @@ export class CombatManager {
     }
     this.collisions(dt);
     this.deathSequences(dt);
+    for (let i = this.linksUsed; i < this.links.length; i++) this.links[i].visible = false;
+    this.linksUsed = 0;
   }
   collisions(dt) {
     const S = this.ships;

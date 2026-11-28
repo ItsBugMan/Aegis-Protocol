@@ -33,6 +33,14 @@ export class ShieldSystem {
     const leftover = (eff - v) / (1 - mitigation);   // mitigation only protects the shield portion
     return { facing, shieldDmg: v, hullDmg: leftover, barrier: false, broke: v > 0 };
   }
+  /** Spread `amount` evenly over all facings (capped). */
+  add(amount) { for (const f of FACINGS) this.val[f] = Math.min(this.max[f], this.val[f] + amount / 4); }
+  /** Pull up to `amount` out of all facings; returns what was taken. Interrupts regen. */
+  drain(amount) {
+    let got = 0;
+    for (const f of FACINGS) { const take = Math.min(this.val[f], amount / 4); this.val[f] -= take; got += take; this.since[f] = 0; }
+    return got;
+  }
   restore(frac) { for (const f of FACINGS) this.val[f] = Math.min(this.max[f], this.val[f] + this.max[f] * frac); }
   update(dt, shdMul) {
     for (const f of FACINGS) {

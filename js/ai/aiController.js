@@ -86,7 +86,7 @@ export class AIController {
 
     // ---- aim with target lead + per-ship inaccuracy
     this.jitterT -= dt;
-    if (this.jitterT <= 0) { this.jitterT = 0.6; this.jitter.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(dist * p.inaccuracy); }
+    if (this.jitterT <= 0) { this.jitterT = 0.6; this.jitter.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(dist * p.inaccuracy * s.mods.accuracy); }
     let t = dist / this.boltSpeed;
     c.aimPoint.copy(tgt.vel).sub(s.vel).multiplyScalar(t).add(tgt.pos);
     t = c.aimPoint.distanceTo(s.pos) / this.boltSpeed;
@@ -96,7 +96,8 @@ export class AIController {
     const inRange = dist < this.range;
     c.fire = inRange && (this.state !== 'retreat' || dist < this.range * 0.5);
     c.broadside = inRange && this.state === 'engage';
-    c.launch = this.state !== 'retreat' && Math.random() < dt * 0.6;
+    c.launch = this.state !== 'retreat' && !s.mods.disrupted && Math.random() < dt * 0.6;
+    s.lockTarget = tgt;
 
     // ---- power routing (with occasional overcharge)
     this.routeT -= dt;

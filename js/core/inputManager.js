@@ -32,7 +32,7 @@ export class InputManager {
         Digit1: 'route:wep', Digit2: 'route:shd', Digit3: 'route:eng', Digit4: 'route:bal',
         KeyZ: 'zoom', KeyV: 'zoom', KeyT: 'align', Tab: 'lock',
         F3: 'debug', KeyP: 'debug', Backquote: 'debug',
-        KeyQ: 'module', KeyE: 'module', KeyR: 'module', KeyF: 'module',
+        KeyQ: 'module:0', KeyE: 'module:1', KeyR: 'module:2', KeyF: 'module:3',
       };
       if (map[e.code]) this.events.push(map[e.code]);
     });

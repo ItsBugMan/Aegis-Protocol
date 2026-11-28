@@ -11,7 +11,7 @@ export class CameraRig {
     this.dist = GAME.camera.dist; this.distT = this.dist;
     this.zoom = false; this.fov = GAME.camera.fov; this.focus = new THREE.Vector3(); this.hasFocus = false; this.shake = 0;
     this.lookAt = new THREE.Vector3(); this.aimDir = new THREE.Vector3(0, 0, -1); this.aimPoint = new THREE.Vector3();
-    this.ray = new THREE.Ray(); this.assisted = false;
+    this.ray = new THREE.Ray(); this.assisted = false; this.height = 38;
   }
   snapTo(pos) { this.focus.copy(pos); this.hasFocus = true; }
   update(dt, look, ship) {
@@ -28,7 +28,7 @@ export class CameraRig {
     this.focus.y = damp(this.focus.y, ship.pos.y, c.follow, dt);
     this.focus.z = damp(this.focus.z, ship.pos.z, c.follow, dt);
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-    this.lookAt.copy(this.focus); this.lookAt.y += 38;
+    this.lookAt.copy(this.focus); this.lookAt.y += this.height;
     this.cam.position.set(
       this.lookAt.x + Math.sin(this.yaw) * cp * this.dist,
       this.lookAt.y + sp * this.dist,

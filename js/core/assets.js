@@ -46,3 +46,18 @@ export function factionMaterials(id) {
   };
   return matCache[id];
 }
+
+let cloakMat = null;
+/** Shared shimmering refraction-ish material swapped onto a cloaked ship's meshes. */
+export function cloakMaterial() {
+  if (cloakMat) return cloakMat;
+  cloakMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: `varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `uniform float uTime; varying vec3 vN; varying vec3 vW;
+      void main(){ vec3 v=normalize(cameraPosition-vW); float f=pow(1.0-abs(dot(vN,v)),3.0);
+        float s=0.5+0.5*sin(vW.y*0.6+vW.x*0.2+uTime*3.0); gl_FragColor=vec4(vec3(0.45,0.8,1.0),f*(0.25+0.25*s)+0.02); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  return cloakMat;
+}

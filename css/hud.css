@@ -185,3 +185,45 @@ body.touch #shipStatus { bottom: calc(6px + var(--sa-b)); left: calc(50% + 2vw) 
 }
 .ovl button { position: sticky; bottom: 0; background: rgba(10, 30, 44, .96) }
 @media (max-height: 420px) { .ovl .cols, .ovl p { font-size: 10px; line-height: 1.4 } .ovl h2 { margin-bottom: 8px } }
+
+/* ---------- milestone 3: modules & class picker ---------- */
+#fxLine { font-size: 10px; color: var(--eng); min-height: 0; margin: 2px 0 0; letter-spacing: .06em }
+#fxLine:empty { display: none }
+#modRow { position: absolute; right: calc(10px + var(--sa-r)); bottom: calc(232px + var(--sa-b)); display: flex; gap: 5px; pointer-events: none }
+body:not(.touch) #modRow { bottom: calc(46px + var(--sa-b)) }
+.mbtn { pointer-events: auto; position: relative; width: 50px; height: 40px; border-radius: 8px; background: rgba(8, 20, 34, .65);
+  border: 1.5px solid rgba(143, 233, 255, .5); color: #dff9ff; font: inherit; font-size: 9px; font-weight: 700; letter-spacing: .04em;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; touch-action: none; overflow: hidden; padding: 0 }
+.mbtn .k { position: absolute; top: 1px; left: 3px; font-size: 8px; opacity: .6; font-weight: 400 }
+.mbtn .n { position: relative; z-index: 1; margin-top: 6px }
+.mbtn .cdv { position: absolute; inset: 0; background: conic-gradient(rgba(0, 0, 0, .62) var(--p, 0%), transparent 0); pointer-events: none }
+.mbtn.cooling { color: rgba(223, 249, 255, .55) }
+.mbtn.active { border-color: var(--eng); color: var(--eng); box-shadow: 0 0 10px rgba(93, 255, 168, .55) inset }
+.mbtn.refuse { border-color: var(--danger); animation: shake .25s }
+@keyframes shake { 25% { transform: translateX(-3px) } 75% { transform: translateX(3px) } }
+.btn.na { opacity: .25 }
+.marker.marked { color: #d58bff }
+.marker.jammed .txt:after { content: " ⌁"; color: #b98bff }
+
+#classGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 8px }
+.ovl .ccard { pointer-events: auto; text-align: left; background: rgba(143, 233, 255, .05); border: 1.5px solid var(--line); border-radius: 6px; padding: 6px;
+  color: #b5dbe6; font: inherit; font-size: 9px; cursor: pointer; touch-action: manipulation; height: auto; margin: 0; letter-spacing: 0; position: static; width: auto }
+.ovl .ccard b { display: block; color: #dff9ff; font-size: 10px; letter-spacing: .08em; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ovl .ccard.sel { border-color: var(--warn); background: rgba(255, 207, 74, .1) }
+.ovl .ccard.sel b { color: var(--warn) }
+.stat { display: grid; grid-template-columns: 24px 1fr; align-items: center; gap: 3px; margin: 2px 0 }
+.stat span { font-size: 8px; color: var(--hud-dim) }
+.pips { display: flex; gap: 2px } .pips i { flex: 1; height: 4px; background: rgba(255, 255, 255, .12) } .pips i.on { background: var(--hud) }
+#classInfo { font-size: 11px; color: #b5dbe6; line-height: 1.45; min-height: 3em }
+#classInfo b { color: #dff9ff }
+#classInfo .mods { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; margin-top: 5px; font-size: 10px }
+#classInfo .mods div span { color: var(--warn); font-weight: 700 }
+#controls { margin-top: 8px; font-size: 11px; color: #b5dbe6 }
+#controls summary { cursor: pointer; letter-spacing: .14em; color: var(--hud); padding: 4px 0 }
+#controls .cols { margin-top: 6px }
+.btnRow { display: flex; gap: 8px } .btnRow button { flex: 1 }
+@media (max-width: 700px) { #classGrid { grid-template-columns: repeat(3, 1fr) } #classInfo .mods { grid-template-columns: 1fr } }
+@media (max-height: 420px) {
+  #modRow { bottom: calc(202px + var(--sa-b)) } .mbtn { height: 36px; width: 46px }
+  #classInfo { font-size: 10px } .ovl .card { padding: 10px 12px }
+}

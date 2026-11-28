@@ -226,9 +226,10 @@ export function buildCorvette(mats, faction) {
   }
   finalize(root, P, mats);
   const primary = [];
-  mountTurret(root, primary, makeTurret(mats, 2.2, 2, 6), 0, 1.8, -12, 0, 1.3);
+  mountTurret(root, primary, makeTurret(mats, 2.2, 2, 6), 0, 1.8, -12, 0, 1.7);
+  const launchers = [launcher(root, -12, 0, 12, 0.05), launcher(root, 12, 0, 12, 0.05)];
   return {
-    root, primary, broadside: [], launchers: [],
+    root, primary, broadside: [], launchers,
     engineSprites: addEngineSprites(root, nozzles, 31),
     lights: addLights(root, [[-23, -1, 15, 4], [23, -1, 15, 4], [0, 10, 22, 4]], faction.lights),
     nozzleLocal: nozzles.map(([x, y]) => new THREE.Vector3(x, y, 32)),
@@ -236,5 +237,94 @@ export function buildCorvette(mats, faction) {
   };
 }
 
-const BUILDERS = { dreadnought: buildDreadnought, destroyer: buildDestroyer, corvette: buildCorvette };
+/* ------------------------------------------------------------------ */
+export function buildArtillery(mats, faction) {
+  const root = new THREE.Group(); root.name = 'ArtilleryCruiser';
+  const { P, put } = kit();
+  put('hull', B(12, 10, 110), 0, 0, 5);                       // spine  z -50..60
+  put('hull', frustum(3, 6, 20, 0.83), 0, 0, -60);             // spine nose -50..-70
+  for (const s of [-1, 1]) {                                  // spinal rail accelerator
+    put('armor', B(2.2, 3, 64), s * 3.2, 0, -100);
+    put('accent', B(0.6, 0.6, 64), s * 3.2, 1.8, -100);
+  }
+  put('glow', B(1.2, 1.2, 62), 0, 0, -100);
+  for (const z of [-124, -108, -92, -76]) put('armor', B(10, 6, 2.5), 0, 0, z);
+  put('hull', B(10, 8, 34), 0, 9, 20);                        // superstructure z 3..37, top y 13
+  put('armor', B(14, 4, 8), 0, 15, 30);
+  put('window', B(12.4, 0.8, 0.3), 0, 15.6, 25.9);
+  put('hull', B(1, 12, 1), 0, 22, 33);
+  put('hull', B(24, 16, 24), 0, 0, 60);                       // engine block z 48..72
+  put('armor', B(26, 2.5, 26), 0, 9, 60);
+  put('armor', B(2, 14, 40), 0, -12, 30);                     // ventral keel
+  for (const s of [-1, 1]) {
+    put('hull', B(18, 0.8, 30), s * 15, -1, 10, 0, 0, s * -0.12);  // radiator fins
+    put('accent', B(18.2, 0.9, 2), s * 15, -1, -4, 0, 0, s * -0.12);
+    put('window', B(0.25, 0.6, 60), s * 6.05, 2, 0);
+  }
+  const nozzles = [[-6, 3, 3.5], [6, 3, 3.5], [-6, -4, 3.5], [6, -4, 3.5]];
+  addNozzles(put, nozzles, 74.5);
+  for (let i = 0; i < 50; i++) {
+    const w = rx(0.8, 3), h = rx(0.5, 2), d = rx(1, 5), pick = R();
+    if (pick < 0.5) put('hull', B(w, h, d), rx(-4, 4), 5 + h / 2, rx(-45, 2));
+    else if (pick < 0.8) put('hull', B(w, h, d), rx(-10, 10), 8 + h / 2, rx(50, 70));
+    else { const s = R() < 0.5 ? -1 : 1; put('armor', B(h, w, d), s * (6 + h / 2), rx(-4, 4), rx(-45, 45)); }
+  }
+  finalize(root, P, mats);
+  const primary = [];
+  mountTurret(root, primary, makeTurret(mats, 4.5, 1, 26), 0, 5, -30, 0, 2.2);
+  mountTurret(root, primary, makeTurret(mats, 4.5, 1, 26), 0, 13, 12, 0, 2.4);
+  mountTurret(root, primary, makeTurret(mats, 4.5, 1, 26), 0, -5, -12, 0, 2.2, true);
+  return {
+    root, primary, broadside: [], launchers: [],
+    engineSprites: addEngineSprites(root, nozzles, 77),
+    lights: addLights(root, [[-24, -2, 10, 5], [24, -2, 10, 5], [0, 28, 33, 5], [0, 0, -133, 5]], faction.lights),
+    nozzleLocal: nozzles.map(([x, y]) => new THREE.Vector3(x, y, 78)),
+    prowLocal: new THREE.Vector3(0, 0, -134),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+export function buildTactical(mats, faction) {
+  const root = new THREE.Group(); root.name = 'TacticalCruiser';
+  const { P, put } = kit();
+  put('hull', frustum(3, 26, 64, 0.25), 0, 0, -22);           // wide arrowhead z -54..10
+  put('hull', B(18, 12, 60), 0, 0, 22);                       // center hull -8..52
+  put('armor', B(22, 3, 40), 0, 7.5, 24);
+  put('hull', B(10, 6, 20), 0, 11.5, 18);                     // command deck
+  put('window', B(10.4, 0.8, 0.3), 0, 12.4, 7.9);
+  // sensor dish + mast
+  put('hull', new THREE.CylinderGeometry(1, 1, 10, 8), 0, 19, 24);
+  put('armor', new THREE.CylinderGeometry(9, 2, 2.5, 20), 0, 24, 24, 0.4);
+  put('glow', new THREE.CylinderGeometry(1.6, 1.6, 3, 10), 0, 25.5, 23.4, 0.4);
+  for (const s of [-1, 1]) {
+    put('hull', new THREE.CylinderGeometry(5, 5, 40, 12), s * 20, -1, 30, Math.PI / 2);   // side pods
+    put('accent', new THREE.CylinderGeometry(5.1, 5.1, 2.5, 12), s * 20, -1, 14, Math.PI / 2);
+    put('glow', new THREE.CylinderGeometry(2, 3.2, 4, 10), s * 20, -1, 8.5, Math.PI / 2);    // EW emitters
+    put('hull', B(6, 2, 16), s * 13, -1, 30);
+    put('accent', B(0.4, 1, 30), s * 21.5, 1.6, -26, 0, s * -0.37);                          // wing stripes
+    put('hull', B(1, 6, 1), s * 8, 18, 26);                                                   // antennae
+  }
+  const nozzles = [[-5, 0, 4], [5, 0, 4], [-20, -1, 3.6], [20, -1, 3.6]];
+  addNozzles(put, nozzles, 54);
+  for (let i = 0; i < 50; i++) {
+    const w = rx(0.8, 3), h = rx(0.4, 1.6), d = rx(1, 4), pick = R();
+    if (pick < 0.5) put('hull', B(w, h, d), rx(-8, 8), 9 + h / 2, rx(32, 48));
+    else put('hull', B(w, h, d), rx(-12, 12), 1.5 + h / 2, rx(-35, -5));
+  }
+  finalize(root, P, mats);
+  const primary = [];
+  mountTurret(root, primary, makeTurret(mats, 2.4, 2, 7), 0, 3.5, -24, 0, 2.4);
+  mountTurret(root, primary, makeTurret(mats, 2.4, 2, 7), -11, 4.9, -8, 0.4, 2.4);
+  mountTurret(root, primary, makeTurret(mats, 2.4, 2, 7), 11, 4.9, -8, -0.4, 2.4);
+  mountTurret(root, primary, makeTurret(mats, 2.4, 2, 7), 0, -6, 20, Math.PI, 2.4, true);
+  return {
+    root, primary, broadside: [], launchers: [],
+    engineSprites: addEngineSprites(root, nozzles, 57),
+    lights: addLights(root, [[-26, 0, -6, 5], [26, 0, -6, 5], [0, 27, 24, 6], [0, 6, 50, 5]], faction.lights),
+    nozzleLocal: nozzles.map(([x, y]) => new THREE.Vector3(x, y, 58)),
+    prowLocal: new THREE.Vector3(0, 0, -56),
+  };
+}
+
+const BUILDERS = { dreadnought: buildDreadnought, destroyer: buildDestroyer, corvette: buildCorvette, artillery: buildArtillery, tactical: buildTactical };
 export function buildShipModel(modelId, mats, faction) { return BUILDERS[modelId](mats, faction); }

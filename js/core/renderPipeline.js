@@ -23,6 +23,30 @@ const FinishShader = {
 };
 
 /**
+ * Replaces NaN / Inf pixels and clamps extreme HDR values before bloom.
+ * One bad pixel (e.g. a GPU-specific lighting edge case) is otherwise smeared by the bloom mip chain
+ * into flickering black rectangles.
+ */
+function sanitizeMaterial(webgl2) {
+  return new THREE.ShaderMaterial({
+    name: 'SanitizeShader',
+    glslVersion: webgl2 ? THREE.GLSL3 : null,
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: webgl2
+      ? 'out vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }'
+      : 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: webgl2
+      ? `uniform sampler2D tDiffuse; in vec2 vUv; out vec4 outColor;
+        void main(){ vec4 c=texture(tDiffuse,vUv);
+          if(any(isnan(c.rgb)) || any(isinf(c.rgb))) c.rgb=vec3(0.0);
+          outColor=vec4(clamp(c.rgb,0.0,48.0),1.0); }`
+      : `uniform sampler2D tDiffuse; varying vec2 vUv;
+        void main(){ vec4 c=texture2D(tDiffuse,vUv); gl_FragColor=vec4(clamp(c.rgb,0.0,48.0),1.0); }`,
+    depthTest: false, depthWrite: false,
+  });
+}
+
+/**
  * Renderer setup + post-processing: HDR scene → bloom → tone mapping / sRGB (OutputPass) → finish (vignette, grain).
  * On LOW quality it renders straight to the screen.
  */
@@ -48,6 +72,7 @@ export class RenderPipeline {
     const c = this.composer = new EffectComposer(r, rt);
     c.setPixelRatio(this.pixelRatio);
     c.addPass(new RenderPass(scene, camera));
+    c.addPass(new ShaderPass(sanitizeMaterial(r.capabilities.isWebGL2)));
     // threshold > 1 keeps lit hull paint out of the bloom; only emissive/HDR sources (engines, weapons, windows, sun) glow
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w * Q.bloomScale, h * Q.bloomScale), 0.62, 0.5, 1.0);
     c.addPass(this.bloom);

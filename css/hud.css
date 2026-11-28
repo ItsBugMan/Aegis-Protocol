@@ -261,3 +261,42 @@ body.cruising #btnCruise { background: rgba(143, 233, 255, .3) }
 .ovl .mapHead button { position: static; width: auto; height: 30px; margin: 0; padding: 0 14px; font-size: 11px; letter-spacing: .14em }
 #mapCanvas { flex: 1; width: 100%; min-height: 0; touch-action: none; border: 1px solid var(--line); border-radius: 4px; background: rgba(0, 6, 14, .6) }
 @media (max-height: 420px) { #btnCruise { bottom: calc(136px + var(--sa-b)); width: 50px; height: 50px } #cruiseInd { bottom: calc(96px + var(--sa-b)) } #btnAct { bottom: calc(120px + var(--sa-b)) } }
+
+/* ---------- milestone 5: drydock, campaign, wingmen ---------- */
+#misTxt { font-size: 10px; color: #ffd98a; margin-top: 3px; line-height: 1.3 }
+#wingTxt { font-size: 9px; color: var(--eng); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#misTxt:empty, #wingTxt:empty { display: none }
+.marker.mis { color: #ffd98a } .marker.mis .box { border-width: 2px; transform: rotate(45deg) }
+.ovl .ccard.locked { opacity: .55 } .ovl .ccard.locked b:after { content: " 🔒" }
+.lockNote { color: var(--warn); margin-bottom: 4px } .lockNote.warn { color: var(--danger); font-weight: 700 }
+.ddCard { max-width: 760px !important; height: 92vh; display: flex; flex-direction: column; padding: 10px 12px !important }
+.ddHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px }
+.ddHead b { color: #dff9ff; letter-spacing: .18em; font-size: 13px } #ddCredits { color: var(--warn); font-weight: 700 }
+#ddTabs { display: flex; gap: 4px; flex-wrap: wrap }
+.ovl #ddTabs button { position: static; width: auto; flex: 1; height: 32px; margin: 0; font-size: 10px; letter-spacing: .12em; background: rgba(143, 233, 255, .05) }
+.ovl #ddTabs button.sel { border-color: var(--warn); color: var(--warn); background: rgba(255, 207, 74, .1) }
+#ddNote { min-height: 16px; font-size: 11px; color: var(--eng); margin: 5px 0; letter-spacing: .08em }
+#ddBody { flex: 1; overflow: auto; touch-action: pan-y; font-size: 11px; color: #b5dbe6 }
+.ddRow { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 4px; border-bottom: 1px solid rgba(143, 233, 255, .1) }
+.ddRow.active { background: rgba(93, 255, 168, .06) }
+.ddRow > div { flex: 1; min-width: 0 } .ddRow b { color: #dff9ff }
+.dim { color: var(--hud-dim); font-size: 10px } .tag { color: #000; background: var(--eng); padding: 0 4px; border-radius: 3px; font-size: 9px; font-weight: 700 }
+.ovl .ddRow button, .ovl .ddSlots button { position: static; width: auto; min-width: 96px; height: 32px; margin: 0; font-size: 10px; letter-spacing: .08em; background: rgba(143, 233, 255, .06); flex-shrink: 0 }
+.ovl .ddRow button:disabled { opacity: .45 }
+.ddSec { color: var(--hud); letter-spacing: .14em; font-size: 10px; margin: 10px 0 4px }
+.ddSlots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 6px }
+.ovl .ddSlots button { min-width: 0; height: 40px; position: relative; color: #dff9ff }
+.ovl .ddSlots button small { position: absolute; top: 2px; left: 4px; font-size: 8px; opacity: .6 }
+.ovl .ddSlots button.sel { border-color: var(--warn); color: var(--warn); background: rgba(255, 207, 74, .12) }
+.ddStats { display: grid; grid-template-columns: 30px 60px 26px 60px 30px 60px 26px 60px; gap: 2px 4px; align-items: center; margin-top: 3px; font-size: 8px; color: var(--hud-dim) }
+.ddBar { height: 8px; margin-top: 4px; color: var(--eng) }
+.ddHint { font-size: 10px; color: var(--hud-dim); line-height: 1.45 }
+.ddMission { padding: 6px 4px; border-bottom: 1px solid rgba(143, 233, 255, .1) }
+.ddMission.locked { opacity: .45 } .ddMission.done b { color: var(--eng) } .ddMission.cur b { color: var(--warn) }
+.ddMission p { margin: 4px 0; font-style: italic } .ddMission ul { margin: 4px 0; padding-left: 18px }
+.ddMission li.ok { color: var(--eng); text-decoration: line-through } .ddMission li.now { color: #fff }
+.ovl .ddUndock { margin-top: 8px; flex-shrink: 0 }
+@media (max-width: 600px) { .ddStats { grid-template-columns: 30px 1fr 26px 1fr } }
+#bannerTitle { font-size: clamp(16px, 3.6vw, 32px); letter-spacing: .26em; padding: 0 10px }
+.ovl .ddUndock { height: 36px; margin-top: 6px; font-size: 12px }
+@media (max-height: 420px) { .ovl #ddTabs button { height: 28px } .ddRow { padding: 4px } #ddNote { margin: 3px 0 } }

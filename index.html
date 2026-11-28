@@ -57,6 +57,8 @@
     <div class="bar mini" id="torpBar"><i style="transform:scaleX(1)"></i></div></div>
     <div id="fxLine"></div>
     <div id="navTxt"></div>
+    <div id="misTxt"></div>
+    <div id="wingTxt"></div>
     <div class="kv wave"><span id="waveTxt">WAVE 1</span><span id="scoreTxt">0</span></div>
   </div>
 
@@ -85,6 +87,7 @@
     <button class="tbtn" id="resBtn">RES</button>
     <button class="tbtn" id="mapBtn">MAP</button>
     <button class="tbtn" id="navBtn">NAV</button>
+    <button class="tbtn" id="wingBtn">WING</button>
     <button class="tbtn" id="alignBtn">PITCH:LVL</button>
     <button class="tbtn" id="dbgBtn">DBG</button>
     <button class="tbtn" id="helpBtn">?</button>
@@ -133,7 +136,7 @@
 <div id="overlay" class="ovl">
   <div class="card panel">
     <h1>AEGIS PROTOCOL</h1>
-    <h2>MILESTONE 4 · CHOOSE YOUR WARSHIP AND MODE</h2>
+    <h2>MILESTONE 5 · CHOOSE YOUR WARSHIP AND MODE</h2>
     <div id="modeRow">
       <button class="mode sel" data-mode="open"><b>OPEN WORLD</b><span id="modeOpenSub">Explore four sectors, take on encounters, earn credits.</span></button>
       <button class="mode" data-mode="survival"><b>WAVE SURVIVAL</b><span>Hold the line against endless Red Talon waves.</span></button>
@@ -161,6 +164,7 @@
           Left click: fire · Right click or X: broadside<br>
           G: launcher · Q / E / R / F: modules<br>
           B: cruise drive · M: map · N: next nav target · H: dock / salvage<br>
+          Y: wingman orders (engage / focus my target / form up)<br>
           Tab: cycle lock · Z: zoom · Wheel: distance<br>
           1 / 2 / 3: route power, again to overcharge · 4: balance<br>
           T: pitch mode · F3 or P: debug
@@ -179,6 +183,15 @@
     <h2>THE RED TALON HOLDS THE SECTOR</h2>
     <p id="goStats"></p>
     <div class="btnRow"><button id="relaunch">RELAUNCH</button><button id="changeShip">CHANGE SHIP</button></div>
+  </div>
+</div>
+<div id="drydock" class="ovl" style="display:none">
+  <div class="card panel ddCard">
+    <div class="ddHead"><b id="ddTitle">DRYDOCK</b><span id="ddCredits"></span></div>
+    <div id="ddTabs"></div>
+    <div id="ddNote"></div>
+    <div id="ddBody"></div>
+    <button data-a="undock" class="ddUndock">UNDOCK</button>
   </div>
 </div>
 <div id="mapOverlay" class="ovl" style="display:none">

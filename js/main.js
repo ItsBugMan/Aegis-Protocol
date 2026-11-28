@@ -21,6 +21,10 @@ import { MODULE_KEYS } from './ship/modules.js';
 import { AIController } from './ai/aiController.js';
 import { HUD } from './ui/hud.js';
 import { MapView } from './ui/mapView.js';
+import { Drydock, loadoutFor } from './ui/drydock.js';
+import { Campaign } from './campaign/campaign.js';
+import { WingmanManager, ORDER_NAME } from './combat/wingmen.js';
+import { HULL_PRICES } from './config/economy.js';
 
 /* ---------------- renderer / scene ---------------- */
 const canvas = document.getElementById('c');
@@ -66,7 +70,8 @@ function createPlayer(bpId) {
     const old = G.player; old.dispose();
     combat.ships.splice(combat.ships.indexOf(old), 1);
   }
-  const p = new Ship({ blueprint: bpId, faction: 'aegis', team: 0, name: 'AEGIS-01', scene, combat, isPlayer: true });
+  const loadout = G.mode === 'open' ? loadoutFor(save, bpId) : null;
+  const p = new Ship({ blueprint: bpId, faction: 'aegis', team: 0, name: 'AEGIS-01', scene, combat, isPlayer: true, loadout });
   combat.ships.unshift(p);
   p.invulnerable = params.has('god');
   p.reset(new THREE.Vector3(0, 0, 0), 0);
@@ -137,7 +142,34 @@ function reward(amount, msg) {
 }
 
 G.director = new WaveDirector({ combat, player: null, spawn: spawnEnemy, hud });
-G.encounters = new EncounterDirector({ combat, fx, hud, world, scene, getPlayer: () => G.player, spawnShip, reward, warpOut });
+G.encounters = new EncounterDirector({
+  combat, fx, hud, world, scene, getPlayer: () => G.player, spawnShip, reward, warpOut,
+  onResolved: (kind, ok) => G.campaign.event('encounter', { kind, ok, sector: world.def.id }),
+});
+G.wingmen = new WingmanManager({ save, combat, spawnShip, warpOut, getPlayer: () => G.player, getLock: () => G.lock, hud });
+G.campaign = new Campaign(save, {
+  persist: () => persist(),
+  onProgress: (c) => hud.toast(`${c.objective.text.toUpperCase()}${c.progressText()}`, 1.6),
+  onObjective: (c) => { hud.toast(`OBJECTIVE · ${c.objective.text.toUpperCase()}`, 2.4); autoTrack(); checkSectorObjective(); },
+  onAssault: (o) => hud.banner(o.name, 'HOSTILE FLEET ENGAGING', 3),
+  onMissionComplete: (m, c) => {
+    G.credits += m.reward; G.score += m.reward;
+    hud.banner(`MISSION COMPLETE · ${m.title.toUpperCase()}`, `+${m.reward.toLocaleString()} CR`, 3.5);
+    setTimeout(() => {
+      if (c.done) hud.banner('CAMPAIGN COMPLETE', 'THE RED TALON IS BROKEN · THANK YOU FOR PLAYING', 5);
+      else { hud.banner(`NEW MISSION · ${c.mission.title.toUpperCase()}`, c.objective.text.toUpperCase(), 3.5); autoTrack(); checkSectorObjective(); }
+    }, 3600);
+  },
+});
+function checkSectorObjective() { if (G.mode === 'open') G.campaign.event('sector', { sector: world.def.id }); }
+/** Point NAV at the current objective unless the player already chose a course. */
+function autoTrack() { if (G.mode === 'open' && !G.nav) { const t = G.campaign.target(world); if (t) G.nav = t; } }
+const drydock = new Drydock({
+  save, player: () => G.player, credits: () => G.credits, wingmen: G.wingmen, campaign: G.campaign, persist: () => persist(),
+  spend: (n) => { if (G.credits < n) return false; G.credits -= n; return true; },
+  refit: (hull) => refit(hull),
+  undock: () => { state = 'play'; G.player.shields.reset(); hud.toast('UNDOCKED', 1.2); canvas.focus(); },
+});
 
 /* ---------------- buttons ---------------- */
 input.bindHold(btn('btnFire'), 'fire');
@@ -155,6 +187,7 @@ input.bindTap(btn('resBtn'), 'res');
 input.bindTap(btn('helpBtn'), 'help');
 input.bindTap(btn('mapBtn'), 'map');
 input.bindTap(btn('navBtn'), 'nav');
+input.bindTap(btn('wingBtn'), 'wing');
 document.querySelectorAll('.pbtn').forEach((b) => input.bindTap(b, 'route:' + b.dataset.sys));
 document.querySelectorAll('.mbtn').forEach((b) => input.bindTap(b, 'module:' + b.dataset.slot));
 if (isTouch) document.body.classList.add('touch');
@@ -174,10 +207,13 @@ combat.on((type, e) => {
     if (e.ship.team !== player.team) {
       const bounty = e.ship.bountyValue ?? e.ship.bp.bounty;
       G.kills++; G.score += bounty; save.kills++;
-      if (G.mode === 'open') G.credits += bounty;
+      if (G.mode === 'open') { G.credits += bounty; G.campaign.event('kill', { sector: world.def.id, ship: e.ship }); }
       hud.hitMarker(true);
       hud.toast(`${e.ship.elite ? e.ship.name : e.ship.bp.short} DESTROYED${bounty ? `  +${bounty}` : ''}`, 1.6);
-    } else hud.toast(`${e.ship.name} LOST`, 1.6);
+    } else {
+      hud.toast(`${e.ship.name} LOST`, 1.6);
+      if (e.ship.isWingman) { G.wingmen.onLost(e.ship); persist(); }
+    }
     if (G.lock === e.ship) G.lock = null;
   }
   if (type === 'removed') rig.shake = Math.max(rig.shake, Math.min(6, 2000 / Math.max(200, e.ship.pos.distanceTo(player.pos))));
@@ -201,18 +237,24 @@ function buildClassPicker() {
 function selectMode(m) {
   selectedMode = m;
   document.querySelectorAll('#modeRow .mode').forEach((x) => x.classList.toggle('sel', x.dataset.mode === m));
+  if (btn('classGrid').children.length) selectClass(selected);
   btn('modeOpenSub').textContent = save.credits || save.kills
     ? `Continue in ${SECTORS[save.sector].name} · ${save.credits.toLocaleString()} CR`
     : 'Explore four sectors, take on encounters, earn credits.';
 }
-function selectClass(id) {
+function selectClass(id, warn = false) {
   selected = id;
   const b = BLUEPRINTS[id], w = b.weapons;
-  btn('classGrid').querySelectorAll('.ccard').forEach((c) => c.classList.toggle('sel', c.dataset.id === id));
+  btn('classGrid').querySelectorAll('.ccard').forEach((c) => {
+    c.classList.toggle('sel', c.dataset.id === id);
+    c.classList.toggle('locked', selectedMode === 'open' && !save.owned.hulls.includes(c.dataset.id));
+  });
+  const locked = selectedMode === 'open' && !save.owned.hulls.includes(id);
   const arms = [w.primary && WEAPONS[w.primary].name, w.broadside && WEAPONS[w.broadside].name, w.launcher && WEAPONS[w.launcher].name, w.pointDefense && 'Point Defense']
     .filter(Boolean).join(' · ');
   const mods = b.modules.map((m, i) => `<div><span>${MODULE_KEYS[i]} ${MODULES[m].name}</span>: ${MODULES[m].desc}</div>`).join('');
-  btn('classInfo').innerHTML = `<b>${b.className}</b>: ${b.role}. ${b.desc}<br><b>Armament:</b> ${arms}<div class="mods">${mods}</div>`;
+  const lockTxt = locked ? `<div class="lockNote${warn ? ' warn' : ''}">🔒 Not owned. Buy it at any station drydock for ${HULL_PRICES[id].toLocaleString()} CR (you have ${G.credits.toLocaleString()} CR), or play it in Wave Survival.</div>` : '';
+  btn('classInfo').innerHTML = `${lockTxt}<b>${b.className}</b>: ${b.role}. ${b.desc}<br><b>Armament:</b> ${arms}<div class="mods">${mods}</div>`;
 }
 
 /* ---------------- sectors, nav, cruise, gates, docking ---------------- */
@@ -222,6 +264,7 @@ const mapView = new MapView({
 const mapState = () => ({ world, player: G.player, encounters: G.encounters.list, ships: combat.ships, nav: G.nav });
 
 function clearShips() {
+  G.wingmen.despawnAll(true);
   for (const s of combat.ships) if (s !== G.player) { s.removed = true; s.alive = false; }
   combat.sweep(); combat.clearProjectiles(); fx.clear();
 }
@@ -241,15 +284,18 @@ function loadSector(id, at = null) {
   G.encounters.reset(world.def);
   G.nav = null;
   placePlayer(at);
+  if (G.mode === 'open') { G.wingmen.spawnAll(); autoTrack(); }
 }
 function navTargets() {
   const out = [];
+  if (G.mode === 'open' && G.campaign.target(world)) out.push({ type: 'mission', id: 'mission' });
   for (const p of world.pois) if (p.kind === 'station' || p.kind === 'gate') out.push({ type: 'poi', id: p.id });
   for (const e of G.encounters.list) if (e.state !== 'done' && e.kind !== 'ambush') out.push({ type: 'enc', id: e.id });
   return out;
 }
 function resolveNav(t) {
   if (!t) return null;
+  if (t.type === 'mission') return G.campaign.target(world);
   if (t.type === 'poi') { const p = world.poi(t.id); return p && { ...t, name: p.name, pos: p.pos, kind: p.kind, radius: p.radius }; }
   const e = G.encounters.list.find((x) => x.id === t.id);
   return e && e.state !== 'done' && { ...t, name: `${e.icon} ${e.name.toUpperCase()}`, pos: e.pos, kind: 'enc', radius: 1500 };
@@ -283,6 +329,7 @@ function updateJump(dt) {
     J.swapped = true;
     world.load(J.to);
     loadSector(J.to, world.gateTo(J.from));
+    checkSectorObjective();
     persist();
   }
   if (J.t > 1.3) {
@@ -310,12 +357,26 @@ function updateAction(dt, cmd) {
   if (G.action && G.action.kind === 'dock' && cmd.act && !actWas) dock(G.action.poi);
   actWas = cmd.act;
 }
+let dockedAt = null;
 function dock(poi) {
   if (combat.nearestHostile(G.player, 3000)) { nag('CANNOT DOCK · HOSTILES NEARBY'); return; }
-  G.player.repair(1); G.player.power.reset(); G.player.weapons.reset();
+  dockedAt = poi; state = 'dock';
+  G.player.shields.reset(); G.player.power.reset(); G.player.weapons.reset(); G.player.clearEffects();
   save.dock = { sector: world.def.id, id: poi.id };
   persist();
-  hud.banner(`DOCKED · ${poi.name}`, 'HULL & SHIELDS RESTORED · RESPAWN POINT SET', 3);
+  if (document.pointerLockElement) document.exitPointerLock();
+  drydock.open(poi.name);
+  G.campaign.event('dock', { poiId: poi.id, sector: world.def.id });
+}
+/** Swap hull / loadout while docked: rebuild the player ship at the berth and bring the wing along. */
+function refit(hull) {
+  const frac = hull === G.player.bp.id ? G.player.hullFrac : 1;
+  createPlayer(hull);
+  G.player.hull = G.player.hullMax * frac;
+  placePlayer(dockedAt);
+  save.ship = hull;
+  G.wingmen.spawnAll();
+  hud.setPlayer(G.player);
 }
 
 /* ---------------- game state ---------------- */
@@ -339,18 +400,21 @@ function onPlayerDeath() {
   }, 2600);
 }
 function startRun(bpId, mode = selectedMode) {
-  G.mode = mode;
-  if (bpId !== G.player.bp.id) createPlayer(bpId);
+  const modeChanged = G.mode !== mode; G.mode = mode;
+  if (bpId !== G.player.bp.id || modeChanged || mode === 'open') createPlayer(bpId);
   G.score = 0; G.kills = 0; G.lock = null; G.nav = null;
   if (mode === 'survival') {
     loadSector('kepler'); G.player.reset(new THREE.Vector3(0, 0, 0), 0); rig.snapTo(G.player.pos);
+    G.wingmen.despawnAll(true);
     G.director.reset();
   } else {
     const dockSector = save.dock && SECTORS[save.dock.sector] ? save.dock.sector : null;
     const sector = dockSector || (SECTORS[save.sector] ? save.sector : 'kepler');
     if (world.def?.id !== sector) world.load(sector);
     loadSector(sector, dockSector ? world.poi(save.dock.id) : null);
+    checkSectorObjective(); autoTrack();
     persist();
+    if (!G.campaign.done) setTimeout(() => { if (state === 'play') hud.banner(`MISSION · ${G.campaign.mission.title.toUpperCase()}`, G.campaign.objective.text.toUpperCase(), 3.5); }, 4200);
   }
   gameover.style.display = 'none'; overlay.style.display = 'none'; state = 'play';
   hud.toast(`${G.player.name} · ${G.player.bp.className.toUpperCase()} READY`, 2);
@@ -358,6 +422,7 @@ function startRun(bpId, mode = selectedMode) {
   canvas.focus();
 }
 btn('engage').addEventListener('click', () => {
+  if (selectedMode === 'open' && !save.owned.hulls.includes(selected)) { selectClass(selected, true); return; }
   if (state === 'menu' || state === 'dead' || selected !== G.player.bp.id || selectedMode !== G.mode) startRun(selected, selectedMode);
   else { overlay.style.display = 'none'; canvas.focus(); } // resumed from the help screen
 });
@@ -395,6 +460,10 @@ function handleEvents() {
     else if (e === 'cruise') { if (state === 'play' && player.alive) toggleCruise(); }
     else if (e === 'map') { if (G.mode === 'open') mapView.toggle(mapState); else nag('MAP IS FOR OPEN WORLD'); }
     else if (e === 'nav') cycleNav();
+    else if (e === 'wing') {
+      if (!G.wingmen.ships.length) nag('NO WINGMEN · HIRE ESCORTS AT A DRYDOCK');
+      else hud.toast(`WING ORDERS · ${ORDER_NAME[G.wingmen.cycleOrders()]}`, 1.4);
+    }
     else if (e === 'res') {
       const i = RES_STEPS.findIndex((r) => r >= resScale - 0.01); resScale = RES_STEPS[(i + 1) % RES_STEPS.length];
       renderer.setPixelRatio(resScale); world.setPixelRatio(resScale); resize(); hud.toast(`RENDER SCALE ${resScale}×`, 1);
@@ -476,6 +545,7 @@ function step(dt) {
   const raw = input.poll();
   handleEvents();
   if (G.jumping) { updateJump(dt); rig.update(dt, input.consumeLook(), player); return; }
+  if (state === 'dock') { rig.update(dt, input.consumeLook(), player); G.action = null; return; }
   const playing = state === 'play' && player.alive;
   const cmd = G.cmd;
   Object.assign(cmd, raw); cmd.target = G.lock;
@@ -492,10 +562,16 @@ function step(dt) {
     world.collide(combat.ships, combat, dt);
     combat.sweep();
     if (G.mode === 'survival') G.director.update(dt);
-    else if (player.alive) G.encounters.update(dt);
+    else if (player.alive) {
+      G.encounters.update(dt);
+      G.wingmen.update();
+      G.campaign.update(dt, { sector: world.def.id, player, spawnShip });
+    }
     updateAction(dt, raw);
   }
   G.incoming = combat.incomingMissiles(player, 2500);
+  G.missionText = G.mode === 'open' ? G.campaign.text() : '';
+  G.wingText = G.mode === 'open' ? G.wingmen.statusText() : '';
   G.modeText = G.mode === 'open' ? `${world.def.name.toUpperCase()} ${'⚠'.repeat(world.def.danger)}` : G.director.statusText;
   saveT += dt; if (saveT > 15 && G.mode === 'open' && state === 'play') { saveT = 0; persist(); }
 }
@@ -516,6 +592,10 @@ function frame() {
     if (poi.kind !== 'station' && poi.kind !== 'gate') continue;
     const isNav = G.nav && G.nav.id === poi.id;
     markerList.push({ pos: poi.pos, name: poi.name, cls: 'sta', offscreen: isNav, nav: isNav });
+  }
+  if (G.mode === 'open') {
+    const mt = G.campaign.target(world);
+    if (mt && mt.kind === 'mission') markerList.push({ pos: mt.pos, name: `◆ ${mt.name}`, cls: 'mis', offscreen: true, nav: G.nav && G.nav.id === 'mission' });
   }
   if (G.mode === 'open') for (const m of G.encounters.markers()) { m.nav = G.nav && G.nav.id === m.enc.id; markerList.push(m); }
   for (const s of combat.ships) {
@@ -541,7 +621,7 @@ placePlayer(save.dock && save.dock.sector === world.def.id ? world.poi(save.dock
 buildClassPicker();
 window.__aegisBooted = true;
 window.__aegis = G;
-Object.assign(G, { useModule, startRun, setNav, toggleCruise, cycleNav, startJump, dock });
+Object.assign(G, { useModule, startRun, setNav, toggleCruise, cycleNav, startJump, dock, drydock, refit });
 /** Test hook: advance the simulation without rendering. */
 window.__aegisSim = (seconds, dt = 1 / 30) => { for (let t = 0; t < seconds; t += dt) { step(dt); fx.update(dt); } };
 const engage = btn('engage');

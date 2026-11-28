@@ -40,6 +40,7 @@ export const BLUEPRINTS = {
     shields: { max: { fore: 1500, stbd: 1100, aft: 900, port: 1100 }, regen: 55, delay: 4 },
     weapons: { primary: 'plasmaCannon', broadside: 'broadsidePlasma', launcher: 'heavyTorpedo', pointDefense: 'pdBolt', railScale: 1 },
     modules: ['emergencyRepair', 'shieldBulwark', 'broadsideOverdrive', 'flakScreen'],
+    ai: { style: 'brawler', engageRange: 2300, prefRange: 1100, attackAngle: 1.25, inaccuracy: 0.012, ocChance: 0.08, retreatShield: 0.08, retreatTime: 6 },
     hitSpheres: DREAD_HIT, bubble: DREAD_BUBBLE, bounty: 0,
   },
   aegisDestroyer: {
@@ -66,6 +67,7 @@ export const BLUEPRINTS = {
     shields: { max: { fore: 750, stbd: 550, aft: 450, port: 550 }, regen: 40, delay: 4 },
     weapons: { primary: 'kineticRail', pointDefense: 'pdBolt', railScale: 0.9 },
     modules: ['siegeMode', 'scanPulse', 'emergencyWarp', 'emergencyRepair'],
+    ai: { style: 'brawler', engageRange: 3000, prefRange: 1900, attackAngle: 0.9, inaccuracy: 0.008, ocChance: 0.08, retreatShield: 0.2, retreatTime: 6 },
     hitSpheres: [[-70, 0, 8], [-35, 0, 11], [0, 2, 13], [35, 2, 14], [60, 0, 16]],
     bubble: { scale: [30, 26, 100], offset: [0, 2, -10] }, bounty: 0,
   },

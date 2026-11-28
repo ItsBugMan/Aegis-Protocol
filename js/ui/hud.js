@@ -67,7 +67,7 @@ export class HUD {
     this.markerEls = [];
     this.el.title = $('shipTitle'); this.el.fxLine = $('fxLine');
     this.el.rowBrd = $('rowBrd'); this.el.rowTorp = $('rowTorp'); this.el.torpLbl = $('torpLbl');
-    this.el.cruise = $('cruiseInd'); this.el.nav = $('navTxt'); this.el.act = $('btnAct'); this.el.actLbl = $('actLbl');
+    this.el.mis = $('misTxt'); this.el.wing = $('wingTxt'); this.el.cruise = $('cruiseInd'); this.el.nav = $('navTxt'); this.el.act = $('btnAct'); this.el.actLbl = $('actLbl');
     this.mods = [...document.querySelectorAll('.mbtn')].map((b) => ({ b, n: b.querySelector('.n'), cd: b.querySelector('.cdv') }));
   }
   /** Configure class-specific HUD parts for a (new) player ship. */
@@ -211,6 +211,7 @@ export class HUD {
     this.el.fxLine.textContent = labels.join(' · ');
     this.el.hullTxt.textContent = `${Math.round(player.hullFrac * 100)}%`;
     this.el.wave.textContent = G.modeText;
+    this.el.mis.textContent = G.missionText || ''; this.el.wing.textContent = G.wingText || '';
     this.el.score.textContent = G.mode === 'open' ? `${G.credits.toLocaleString()} CR` : `${G.score} · ${G.kills} kills`;
     // cruise drive
     const cr = player.cruise, ce = this.el.cruise;

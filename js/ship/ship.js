@@ -18,7 +18,8 @@ let NEXT_ID = 1;
 
 /** A ship entity: model + physics + power + shields + weapons + hull. Player and AI share this. */
 export class Ship {
-  constructor({ blueprint, faction, team, name, scene, combat, isPlayer = false }) {
+  constructor({ blueprint, faction, team, name, scene, combat, isPlayer = false, loadout = null }) {
+    this.loadout = loadout;
     this.id = NEXT_ID++;
     this.bp = BLUEPRINTS[blueprint]; this.factionId = faction; this.faction = FACTIONS[faction];
     this.team = team; this.name = name || this.bp.short; this.isPlayer = isPlayer;
@@ -40,7 +41,7 @@ export class Ship {
     this.mods = baseMods(); this.effects = new Map(); this.cloakVisual = false;
     this.cruise = new CruiseDrive(this);
     this.lockTarget = null; // set each frame by the player's lock or the AI's target
-    this.modules = new ModuleSystem(this, this.bp.modules || [], { combat, fx: combat.fx, lock: () => (this.lockTarget && this.lockTarget.alive ? this.lockTarget : null) });
+    this.modules = new ModuleSystem(this, (loadout && loadout.modules) || this.bp.modules || [], { combat, fx: combat.fx, lock: () => (this.lockTarget && this.lockTarget.alive ? this.lockTarget : null) });
     this.updateHitSpheres();
   }
   // ---------------- status effects

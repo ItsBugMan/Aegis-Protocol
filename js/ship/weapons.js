@@ -13,7 +13,8 @@ export class WeaponSystem {
   constructor(ship, combat) {
     this.ship = ship; this.combat = combat;
     const w = ship.bp.weapons;
-    this.primary = w.primary ? WEAPONS[w.primary] : null;
+    const primaryId = (ship.loadout && ship.loadout.primary) || w.primary;
+    this.primary = primaryId ? WEAPONS[primaryId] : null;
     this.broadside = w.broadside ? WEAPONS[w.broadside] : null;
     this.launcher = w.launcher ? WEAPONS[w.launcher] : null;
     this.pd = w.pointDefense ? WEAPONS[w.pointDefense] : null;

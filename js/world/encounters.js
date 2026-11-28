@@ -185,6 +185,7 @@ export class EncounterDirector {
     e.state = 'done'; e.doneT = 18;
     if (ok) this.ctx.reward(e.T.reward(this.D), e.T.successMsg(e));
     else this.ctx.hud.banner('ENCOUNTER FAILED', e.T.failMsg ? e.T.failMsg(e) : '', 2.5);
+    if (this.ctx.onResolved) this.ctx.onResolved(e.kind, ok);
   }
   /** Survivors warp out; props are removed. */
   cleanup(e, all) {

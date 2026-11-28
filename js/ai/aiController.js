@@ -26,6 +26,22 @@ export class AIController {
   }
   setState(s) { this.state = s; this.stateT = 0; }
 
+  /** Escort formation flight on the leader's quarter. */
+  formation(dt) {
+    const s = this.ship, c = this.cmd, L = this.leader;
+    c.fire = c.broadside = c.launch = false; c.target = null;
+    if (!L.alive) { c.thrust = 0; c.yaw = 0; c.lift = 0; return c; }
+    _to.subVectors(this.escort.slotOffset(s.wingIndex, s), s.pos);
+    const d = _to.length();
+    const desiredYaw = d > 220 ? Math.atan2(-_to.x, -_to.z) : L.physics.yaw;
+    c.yaw = clamp(-wrapAngle(desiredYaw - s.physics.yaw) * 2.2, -1, 1);
+    c.thrust = d > 220 ? clamp(d / 600, 0.35, 1) : clamp(L.physics.throttle + _to.dot(s.fwd) / 300, -0.4, 1);
+    c.lift = clamp(_to.y / 100, -1, 1);
+    c.aimPoint.copy(s.pos).addScaledVector(s.fwd, 1000); c.aimDir.copy(s.fwd);
+    this.routeT -= dt;
+    if (this.routeT <= 0) { this.routeT = 2; const want = d > 1500 ? 'eng' : null; if (want && s.power.focus !== want) s.power.route(want); else if (!want && s.power.focus) s.power.route('bal'); }
+    return c;
+  }
   /** Non-combatants run from the nearest threat at full throttle and route power to engines/shields. */
   flee(dt, tgt, dist) {
     const s = this.ship, c = this.cmd;
@@ -40,7 +56,11 @@ export class AIController {
   update(dt) {
     const s = this.ship, p = this.p, c = this.cmd;
     this.stateT += dt; this.retreatCd -= dt;
-    const tgt = this.combat.nearestHostile(s);
+    let tgt;
+    if (this.leader) {              // hired wingman: fight under orders, otherwise hold formation
+      tgt = this.leader.alive ? this.escort.pickTarget(this) : null;
+      if (!tgt || s.pos.distanceTo(this.leader.pos) > 4500) return this.formation(dt);
+    } else tgt = this.combat.nearestHostile(s);
     c.target = tgt; c.fire = c.broadside = c.launch = false;
     if (!tgt) { c.thrust = 0.2; c.yaw = 0; c.lift = 0; c.aimPoint.copy(s.pos).addScaledVector(s.fwd, 1000); c.aimDir.copy(s.fwd); return c; }
 

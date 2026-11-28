@@ -33,6 +33,7 @@ which still runs straight from a pasted file.
 | Cruise drive | CRUISE | B |
 | Sector map / next nav target | MAP / NAV | M / N |
 | Dock / salvage (context) | Context button | H or Enter |
+| Wingman orders | WING | Y |
 | Cycle target lock | LOCK | Tab |
 | Tactical zoom | ZOOM | Z |
 | Route power | WEP / SHD / ENG / BAL | 1 / 2 / 3 / 4 |
@@ -69,7 +70,21 @@ Signals pop up while you explore:
 - **Derelict hulk**: hold the context button nearby to salvage it, but it may be a trap.
 - **Pirate ambush**: pirates can pull you out of cruise.
 
-Dock at a station (⚓ on the map) to repair and set your respawn point.
+Dock at a station (⚓ on the map) to open the **drydock**:
+
+- **Repair**: hull repairs cost credits; shields recharge free.
+- **Hangar**: buy hulls and switch between the ones you own.
+- **Loadout**: mount alternate primary weapons, and buy and fit modules into the Q/E/R/F slots from each class's pool.
+- **Wingmen**: hire up to two AI escorts. They fly in formation and follow you through cruise and gates. They fight under orders (ENGAGE / FOCUS MY TARGET / FORM UP). A wingman that is destroyed is gone.
+- **Missions**: the campaign log.
+
+Docking also sets your respawn point.
+
+## Campaign
+
+Seven missions take you from a shakedown cruise in Kepler's Reach, through the Cinder Belt and Halcyon Yards, to a
+showdown with Warlord Kessa Vane above the storms of Tempest Deep. The current objective shows in the HUD, and NAV
+or the map will route you there, including which jump gates to take. Missions are data in `js/config/campaign.js`.
 
 ## Layout
 
@@ -77,13 +92,14 @@ Dock at a station (⚓ on the map) to repair and set your respawn point.
 index.html            HUD markup, import map, on-screen error reporter
 css/hud.css
 js/main.js            boot, game loop, player wiring, targeting
-js/config/            game tuning, ship blueprints, weapons, factions, modules & effects
+js/config/            game tuning, blueprints, weapons, factions, modules, sectors, economy, campaign
 js/core/              utils, shared assets, input, camera rig, particle/bolt pools
 js/ship/              ship entity, procedural ship factory, physics, power, shields, weapons
 js/ai/                AI controller (drives ships through the same command interface as the player)
-js/combat/            combat manager (hits, collisions, deaths), missiles, wave director
+js/combat/            combat manager (hits, collisions, deaths), missiles, wave director, wingmen
+js/campaign/          mission tracker (objectives, scripted assaults, gate routing)
 js/world/             sector loader, planets, stations & jump gates, encounter director
-js/ui/                HUD, sector map
+js/ui/                HUD, sector map, drydock
 ```
 
 ## Milestones
@@ -92,4 +108,4 @@ js/ui/                HUD, sector map
 2. ✅ Module refactor, enemy AI ships, directional shields, torpedoes / missiles / point defense, wave combat loop
 3. ✅ Active modules (Q/E/R/F), all five playable classes, class picker
 4. ✅ Open world: cruise drive, jump gates, four sectors, dynamic encounters, docking, saves
-5. Stations: drydock, loadouts, AI wingmen, campaign
+5. ✅ Stations: drydock (repair, hulls, loadouts), AI wingmen, 7-mission campaign

@@ -32,16 +32,27 @@ export function canvasTex(w, h, draw, srgb = true) {
   return t;
 }
 
-/** Project UVs by face normal so panel texture density stays even across merged kitbash parts. */
+/**
+ * Project UVs by face normal so panel texture density stays even across merged kitbash parts.
+ * Non-indexed geometry is projected per triangle (no smearing where smooth normals change axis).
+ */
 export function boxProjectUVs(geo, scale) {
   const p = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
-  for (let i = 0; i < p.count; i++) {
-    const nx = Math.abs(n.getX(i)), ny = Math.abs(n.getY(i)), nz = Math.abs(n.getZ(i));
-    let u, v;
-    if (nx >= ny && nx >= nz) { u = p.getZ(i); v = p.getY(i); }
-    else if (ny >= nz) { u = p.getX(i); v = p.getZ(i); }
-    else { u = p.getX(i); v = p.getY(i); }
-    uv.setXY(i, u / scale, v / scale);
+  const proj = (i, ax) => {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (ax === 0) uv.setXY(i, z / scale, y / scale); else if (ax === 1) uv.setXY(i, x / scale, z / scale); else uv.setXY(i, x / scale, y / scale);
+  };
+  const axisOf = (nx, ny, nz) => (nx >= ny && nx >= nz ? 0 : ny >= nz ? 1 : 2);
+  if (!geo.index) {
+    for (let i = 0; i < p.count; i += 3) {
+      // face normal from the triangle itself
+      const ax = p.getX(i + 1) - p.getX(i), ay = p.getY(i + 1) - p.getY(i), az = p.getZ(i + 1) - p.getZ(i);
+      const bx = p.getX(i + 2) - p.getX(i), by = p.getY(i + 2) - p.getY(i), bz = p.getZ(i + 2) - p.getZ(i);
+      const a = axisOf(Math.abs(ay * bz - az * by), Math.abs(az * bx - ax * bz), Math.abs(ax * by - ay * bx));
+      proj(i, a); proj(i + 1, a); proj(i + 2, a);
+    }
+  } else {
+    for (let i = 0; i < p.count; i++) proj(i, axisOf(Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))));
   }
   uv.needsUpdate = true;
 }

@@ -103,7 +103,8 @@ export class BoltPool {
     }
     b.active = true; b.owner = owner; b.team = owner.team;
     b.pos.copy(pos); b.dir.copy(dir); b.vel.copy(dir).multiplyScalar(speed).add(inheritVel);
-    b.q.setFromUnitVectors(AXIS_Z, dir); b.life = life; b.damage = damage;
+    b.q.setFromUnitVectors(AXIS_Z, dir); b.life = life; b.damage = damage; b.splash = 0; b.style = this.style;
+    return b;
   }
   /** test(bolt, prevPos) returns true when the bolt was consumed by a hit. */
   update(dt, test) {

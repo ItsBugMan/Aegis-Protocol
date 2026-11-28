@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxProjectUVs } from '../core/utils.js';
 import { factionMaterials } from '../core/assets.js';
+import { ringSpheres, lineSpheres } from './collision.js';
+
+const shadowAll = (g) => g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
 /* Procedural stations and jump gates. Each builder returns { group, spin?, radius, update?(dt,t) } */
 
@@ -24,8 +27,11 @@ export function buildShipyard() {
   const hubWin = new THREE.CylinderGeometry(60.4, 60.4, 3, 20, 1, true); hubWin.rotateX(Math.PI / 2); wins.push(hubWin);
   const group = new THREE.Group(), spin = new THREE.Group();
   spin.add(new THREE.Mesh(merged(parts), mats.hull), new THREE.Mesh(mergeGeometries(wins), mats.window));
-  group.add(spin); group.rotation.set(0.25, 0.7, 0);
-  return { group, radius: 420, update: (dt) => { spin.rotation.z += dt * 0.03; } };
+  group.add(spin); group.rotation.set(0.25, 0.7, 0); shadowAll(group);
+  const col = [...ringSpheres(380, 28, 40), ...lineSpheres([0, 0, -90], [0, 0, 90], 64, 50), ...lineSpheres([0, 0, -310], [0, 0, 310], 16, 30)];
+  for (const sd of [-1, 1]) col.push(...lineSpheres([0, 0, sd * 80], [0, 0, sd * 220], 26, 40), ...lineSpheres([-80, 0, sd * 210], [80, 0, sd * 210], 32, 40));
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; col.push(...lineSpheres([Math.cos(a) * 60, Math.sin(a) * 60, 0], [Math.cos(a) * 365, Math.sin(a) * 365, 0], 12, 28)); }
+  return { group, radius: 420, colliders: [{ obj: spin, spheres: col }], update: (dt) => { spin.rotation.z += dt * 0.03; } };
 }
 
 export function buildOutpost() {
@@ -45,8 +51,11 @@ export function buildOutpost() {
   for (let i = 0; i < 2; i++) { const p = new THREE.BoxGeometry(220, 2, 60); p.translate(0, 120, 0); p.rotateY(i * Math.PI / 2 + 0.4); parts.push(p); }
   const group = new THREE.Group(), spin = new THREE.Group();
   spin.add(new THREE.Mesh(merged(parts), mats.hull), new THREE.Mesh(mergeGeometries(wins), mats.window), new THREE.Mesh(merged(accents), mats.accent));
-  group.add(spin); group.rotation.set(0.15, 0, 0.1);
-  return { group, radius: 260, update: (dt) => { spin.rotation.y += dt * 0.05; } };
+  group.add(spin); group.rotation.set(0.15, 0, 0.1); shadowAll(group);
+  const col = [...lineSpheres([0, -150, 0], [0, 110, 0], 48, 40), ...lineSpheres([0, 110, 0], [0, 300, 0], 8, 30)];
+  for (let i = 0; i < 3; i++) for (const [x, , z, r] of ringSpheres(110 + i * 10, 18, 22, 'y')) col.push([x, -60 + i * 70, z, r]);
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; col.push(...lineSpheres([Math.cos(a) * 50, 40, -Math.sin(a) * 50], [Math.cos(a) * 220, 40, -Math.sin(a) * 220], 16, 26)); }
+  return { group, radius: 260, colliders: [{ obj: spin, spheres: col }], update: (dt) => { spin.rotation.y += dt * 0.05; } };
 }
 
 export function buildCloudCity() {
@@ -70,8 +79,19 @@ export function buildCloudCity() {
   const group = new THREE.Group();
   const domeMat = new THREE.MeshStandardMaterial({ color: 0xa8d8ff, metalness: 0.2, roughness: 0.1, transparent: true, opacity: 0.55, emissive: 0x204060 });
   group.add(new THREE.Mesh(merged(parts, 60), mats.hull), new THREE.Mesh(mergeGeometries(wins), mats.window), new THREE.Mesh(mergeGeometries(domes), domeMat));
+  shadowAll(group);
+  const col = [];
+  for (let x = -480; x <= 480; x += 90) for (let z = -480; z <= 480; z += 90) if (Math.hypot(x, z) < 500) col.push([x, 0, z, 58]);
+  for (let k = 0; k < 8; k++) {
+    const y = -50 - k * 45, R = 430 * (1 - k / 8.5);
+    for (const [x, , z] of ringSpheres(Math.max(20, R - 35), 0, Math.max(6, Math.round(R / 45)), 'y')) col.push([x, y, z, 52]);
+  }
+  col.push(...lineSpheres([0, -400, 0], [0, -680, 0], 28, 40));
+  for (const [x, z, r, h] of towers) col.push(...lineSpheres([x, 20, z], [x, 20 + h, z], r * 0.95, r * 1.2));
+  for (const [x, z, r] of [[260, 260, 90], [-300, -150, 110], [120, -380, 70]]) col.push([x, 20, z, r]);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; col.push(...lineSpheres([Math.cos(a) * 500, 0, -Math.sin(a) * 500], [Math.cos(a) * 710, 0, -Math.sin(a) * 710], 18, 32)); }
   let t = Math.random() * 10;
-  return { group, radius: 640, update: (dt) => { t += dt; group.position.y += Math.sin(t * 0.3) * dt * 6; group.rotation.y += dt * 0.004; } };
+  return { group, radius: 640, colliders: [{ obj: group, spheres: col }], update: (dt) => { t += dt; group.position.y += Math.sin(t * 0.3) * dt * 6; group.rotation.y += dt * 0.004; } };
 }
 
 const gateSwirl = { uTime: { value: 0 } };
@@ -99,8 +119,10 @@ export function buildJumpGate(destName, color = [0.4, 0.8, 1]) {
   }));
   const group = new THREE.Group();
   group.add(new THREE.Mesh(merged(parts), mats.armor), new THREE.Mesh(mergeGeometries(glow), mats.glow), surface);
-  group.userData.dest = destName;
-  return { group, radius: R };
+  group.userData.dest = destName; shadowAll(group);
+  const col = [...ringSpheres(R + 10, 40, 30)];
+  for (const sd of [-1, 1]) col.push(...lineSpheres([sd * (R + 120), -190, 0], [sd * (R + 120), 70, 0], 40, 40));
+  return { group, radius: R, colliders: [{ obj: group, spheres: col }] };
 }
 
 export const STATION_BUILDERS = { shipyard: buildShipyard, outpost: buildOutpost, cloudCity: buildCloudCity };

@@ -4,6 +4,9 @@ import { TEX } from '../core/assets.js';
 import { SECTORS } from '../config/sectors.js';
 import { buildPlanet } from './planets.js';
 import { STATION_BUILDERS, buildJumpGate, updateGateShaders } from './structures.js';
+import { CollisionWorld } from './collision.js';
+import { Q } from '../core/quality.js';
+import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 
 /** Live sun direction for the current sector (shared by atmosphere shaders). */
 export const SUN_DIR = new THREE.Vector3(0.55, 0.32, -0.77).normalize();
@@ -60,7 +63,7 @@ export class SectorWorld {
   constructor(scene, renderer) {
     this.scene = scene; this.renderer = renderer; this.t = 0; this.def = null;
     this.sun = new THREE.DirectionalLight(0xfff0d8, 3.3); this.fill = new THREE.DirectionalLight(0x5a78c0, 0.55);
-    this.hemi = new THREE.HemisphereLight(0x6a80b8, 0x2c2018, 0.5);
+    this.hemi = new THREE.HemisphereLight(0x7a90c8, 0x3c3028, 0.9);
     scene.add(this.sun, this.fill, this.hemi);
     const sunMat = (opacity) => new THREE.SpriteMaterial({ map: TEX.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity });
     this.sunCore = new THREE.Sprite(sunMat(1)); this.sunCore.scale.setScalar(9000);
@@ -69,6 +72,33 @@ export class SectorWorld {
     this.rockGeos = makeRockGeometries();
     this.buildStars(); this.buildDust();
     this.content = null; this.pois = []; this.rocks = []; this.fields = []; this.updaters = [];
+    this.collision = new CollisionWorld();
+    // shadows follow the camera focus; the sun light's target moves with it
+    if (Q.shadows) {
+      const sh = this.sun.shadow; this.sun.castShadow = true;
+      sh.mapSize.set(Q.shadowSize, Q.shadowSize);
+      Object.assign(sh.camera, { left: -450, right: 450, top: 450, bottom: -450, near: 10, far: 6000 });
+      sh.bias = -0.0004; sh.normalBias = 0.6;
+      scene.add(this.sun.target);
+    }
+    if (Q.flare) {
+      const flareTex = TEX.glow, ring = TEX.ring;
+      this.flare = new Lensflare();
+      this.flare.addElement(new LensflareElement(flareTex, 380, 0, new THREE.Color(1.2, 1.1, 1.0)));
+      this.flare.addElement(new LensflareElement(ring, 120, 0.25, new THREE.Color(0.25, 0.35, 0.5)));
+      this.flare.addElement(new LensflareElement(flareTex, 70, 0.5, new THREE.Color(0.3, 0.45, 0.35)));
+      this.flare.addElement(new LensflareElement(ring, 220, 0.8, new THREE.Color(0.2, 0.25, 0.4)));
+      this.flare.addElement(new LensflareElement(flareTex, 40, 1.0, new THREE.Color(0.5, 0.3, 0.2)));
+      this.sunCore.add(this.flare);
+    }
+  }
+  /** Keep the shadow frustum centred on what the camera is looking at. */
+  focusShadows(center, extent = 450) {
+    if (!Q.shadows) return;
+    const cam = this.sun.shadow.camera;
+    if (cam.right !== extent) { cam.left = cam.bottom = -extent; cam.right = cam.top = extent; cam.updateProjectionMatrix(); }
+    this.sun.target.position.copy(center);
+    this.sun.position.copy(center).addScaledVector(SUN_DIR, 3000);
   }
   /* ---------------- persistent layers ---------------- */
   buildStars() {
@@ -138,9 +168,10 @@ export class SectorWorld {
     // sun & lights
     SUN_DIR.fromArray(def.sun.dir).normalize();
     this.sun.color.setHex(def.sun.color); this.sun.intensity = def.sun.intensity; this.sun.position.copy(SUN_DIR).multiplyScalar(1000);
-    this.fill.color.setHex(def.sun.fill); this.fill.position.copy(SUN_DIR).multiplyScalar(-1000).setY(-300);
-    this.sunCore.material.color.setHex(def.sun.glow); this.sunHalo.material.color.setHex(def.sun.halo);
+    this.fill.color.setHex(def.sun.fill); this.fill.intensity = 0.9; this.fill.position.copy(SUN_DIR).multiplyScalar(-1000).setY(-300);
+    this.sunCore.material.color.setHex(def.sun.glow).multiplyScalar(4); this.sunHalo.material.color.setHex(def.sun.halo).multiplyScalar(0.8);
     this.pois = []; this.rocks = []; this.fields = []; this.updaters = [];
+    this.collision.clear();
     // planets
     for (const p of def.planets) {
       const { group, body } = buildPlanet(p, R, SUN_DIR);
@@ -156,6 +187,7 @@ export class SectorWorld {
       this.rockGeos.forEach((geo, vi) => {
         const mat = new THREE.MeshStandardMaterial({ color: rockCols[vi], roughness: 0.95, metalness: 0.05, flatShading: true });
         const mesh = new THREE.InstancedMesh(geo, mat, per); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.castShadow = mesh.receiveShadow = Q.shadows;
         const data = [];
         for (let i = 0; i < per; i++) {
           const a = R() * Math.PI * 2, r = Math.sqrt(R()) * f.radius, big = R() < 0.06, sc = big ? 60 + R() * 80 : 4 + R() * 30;
@@ -166,7 +198,7 @@ export class SectorWorld {
             spin: (R() - 0.5) * 0.5 * (big ? 0.2 : 1), ang: R() * 6,
           };
           data.push(d);
-          if (sc > 30) this.rocks.push({ pos: d.pos, r: Math.max(d.scale.x, d.scale.y, d.scale.z) * 0.85 });
+          this.collision.addRock(d.pos, (d.scale.x + d.scale.y + d.scale.z) / 3 * 0.85);
         }
         content.add(mesh); data3.push({ mesh, data });
       });
@@ -178,6 +210,7 @@ export class SectorWorld {
       const b = STATION_BUILDERS[st.kind]();
       b.group.position.fromArray(st.pos); content.add(b.group);
       if (b.update) this.updaters.push(b.update);
+      for (const c of b.colliders || []) this.collision.addBody(c.obj, c.spheres);
       this.pois.push({ id: 'station:' + st.name, kind: 'station', name: st.name.toUpperCase(), pos: b.group.position, radius: b.radius, dockable: st.dockable, station: st });
     }
     // jump gates (facing the sector origin)
@@ -187,6 +220,7 @@ export class SectorWorld {
       gate.group.position.fromArray(gd.pos);
       gate.group.lookAt(0, gate.group.position.y, 0);
       content.add(gate.group);
+      for (const c of gate.colliders || []) this.collision.addBody(c.obj, c.spheres);
       const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(gate.group.quaternion); // points toward the sector interior
       this.pois.push({ id: 'gate:' + gd.to, kind: 'gate', name: `GATE → ${dest.name.toUpperCase()}`, pos: gate.group.position, radius: gate.radius, to: gd.to, normal });
     }
@@ -213,22 +247,28 @@ export class SectorWorld {
   gateTo(id) { return this.pois.find((p) => p.kind === 'gate' && p.to === id); }
   poi(id) { return this.pois.find((p) => p.id === id); }
 
-  /** Push ships out of big asteroids and planets; impacts damage the ship. */
+  /** Push ships out of asteroids, structures and planets; impacts damage the ship. */
   collide(ships, combat, dt) {
+    this.collision.update();
     for (const s of ships) {
       if (!s.alive) continue;
       const sr = s.boundR * 0.45;
-      for (const r of this.rocks) {
-        const min = r.r + sr; _v.subVectors(s.pos, r.pos); const d2 = _v.lengthSq();
-        if (d2 > min * min) continue;
-        const d = Math.sqrt(d2) || 1; _v.divideScalar(d);
-        s.pos.addScaledVector(_v, min - d);
-        const vn = s.vel.dot(_v);
-        if (vn < 0) {
-          s.vel.addScaledVector(_v, -vn * 1.4);
-          if (s.cruise.engaged) s.cruise.drop('collision');
-          if (-vn > 8) combat.applyHit(s, Math.min(600, -vn * 8), _v2.copy(r.pos).addScaledVector(_v, r.r), null, 'ram');
-        }
+      // hull spheres give a much tighter fit than one bounding sphere
+      for (const h of s.hitWorld) {
+        this.collision.each(h.c, h.r, (c) => {
+          const min = c.r + h.r; _v.subVectors(h.c, c.c); const d2 = _v.lengthSq();
+          if (d2 > min * min) return true;
+          const d = Math.sqrt(d2) || 1; _v.divideScalar(d);
+          const push = min - d;
+          s.pos.addScaledVector(_v, push); h.c.addScaledVector(_v, push);
+          const vn = s.vel.dot(_v);
+          if (vn < 0) {
+            s.vel.addScaledVector(_v, -vn * 1.35);
+            if (s.cruise.engaged) s.cruise.drop('collision');
+            if (-vn > 6) combat.applyHit(s, Math.min(900, -vn * 9), _v2.copy(c.c).addScaledVector(_v, c.r), null, 'ram');
+          }
+          return true;
+        });
       }
       for (const p of this.pois) {
         if (p.kind !== 'planet') continue;

@@ -119,7 +119,7 @@ export const BLUEPRINTS = {
     massTons: 480000, length: 180, flight: DREAD_FLIGHT,
     hullHP: 3000,
     shields: { max: { fore: 1100, stbd: 800, aft: 600, port: 800 }, regen: 45, delay: 4 },
-    weapons: { primary: 'plasmaCannon', broadside: 'broadsidePlasma', launcher: 'missileSalvo', railScale: 0.6 },
+    weapons: { primary: 'plasmaBlaster', broadside: 'broadsidePlasma', launcher: 'missileSalvo', railScale: 0.6 },
     hitSpheres: DREAD_HIT, bubble: DREAD_BUBBLE, bounty: 1500,
     ai: { style: 'brawler', engageRange: 2300, prefRange: 1100, attackAngle: 1.25, inaccuracy: 0.012, ocChance: 0.08, retreatShield: 0.08, retreatTime: 6 },
   },

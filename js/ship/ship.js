@@ -146,7 +146,7 @@ export class Ship {
     const ec = burn ? f.engineBurn : f.engine;
     for (const s of this.model.engineSprites) {
       s.scale.setScalar(s.userData.base * glowK * (0.95 + Math.random() * 0.1));
-      s.material.color.setRGB(ec[0], ec[1], ec[2]);
+      s.material.color.setRGB(ec[0] * 1.6, ec[1] * 1.6, ec[2] * 1.6);
     }
     // exhaust
     this.exhaustAcc += this.cloakVisual || this.mods.anchored || this.physics.cruising ? 0 : dt * (this.isPlayer ? 1 : 0.5) * (8 + thr * 26 + (burn ? 40 : 0));

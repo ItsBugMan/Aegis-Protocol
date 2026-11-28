@@ -64,6 +64,7 @@ const TYPES = {
       m.root.traverse((o) => { if (o.isSprite) o.visible = false; });
       m.root.position.copy(e.pos); m.root.rotation.set(rr(-0.4, 0.4), rr(0, 6), rr(-0.8, 0.8));
       D.scene.add(m.root); e.prop = m.root; e.salvage = 0; e.hostiles = [];
+      e.collider = D.world.collision.addBody(m.root, [[-85, 0, 14], [-55, 0, 20], [-20, 4, 24], [15, 6, 26], [50, 2, 24]].map(([z, y, r]) => [0, y, z, r]), 'derelict');
       e.trap = Math.random() < 0.4;
     },
     check(e) { if (e.salvaged) return 'success'; },
@@ -96,7 +97,7 @@ export class EncounterDirector {
   constructor(ctx) {
     this.ctx = ctx; this.list = []; this.serialN = 0;
     this.D = {
-      spawn: ctx.spawnShip, scene: ctx.scene, fx: ctx.fx,
+      spawn: ctx.spawnShip, scene: ctx.scene, fx: ctx.fx, world: ctx.world,
       spawnAround: (id, faction, team, center, dist, opts = {}) => {
         const a = Math.random() * Math.PI * 2;
         _v.set(Math.cos(a) * dist, rr(-150, 150), Math.sin(a) * dist).add(center);
@@ -191,6 +192,7 @@ export class EncounterDirector {
   cleanup(e, all) {
     for (const s of e.friends || []) if (s.alive) this.ctx.warpOut(s);
     if (all) for (const s of e.hostiles || []) if (s.alive) this.ctx.warpOut(s, true);
+    if (e.collider) { this.ctx.world.collision.removeBody(e.collider); e.collider = null; }
     if (e.prop) {
       this.ctx.scene.remove(e.prop);
       e.prop.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.isSprite) o.material.dispose(); });

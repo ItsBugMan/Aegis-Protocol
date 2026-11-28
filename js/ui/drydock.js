@@ -121,10 +121,11 @@ export class Drydock {
       h = `<div class="ddSec">PRIMARY WEAPON · ${p.bp.className.toUpperCase()}</div>`;
       h += PRIMARY_OPTIONS[hull].map((w) => {
         const W = WEAPONS[w], owned = weaponOwned(save, hull, w), on = l.primary === w;
-        const dps = (W.damage * W.burst / W.interval).toFixed(0), range = (W.speed * W.life * 8 / 1000).toFixed(1);
+        const dps = (W.kind === 'beam' ? W.dps : W.damage * W.burst / W.interval).toFixed(0), range = ((W.kind === 'beam' ? W.range : W.speed * W.life) * 8 / 1000).toFixed(1);
+        const kind = W.kind === 'beam' ? 'continuous beam, hitscan' : W.splash ? 'splash damage' : W.style === 'slug' ? 'hypervelocity' : W.style === 'tracer' ? 'kinetic' : 'energy';
         const btn = on ? '<button disabled>MOUNTED</button>' : owned ? `<button data-a="equipWeapon" data-v="${w}">MOUNT</button>`
           : `<button data-a="buyWeapon" data-v="${w}" ${api.credits() < WEAPON_PRICES[w] ? 'disabled' : ''}>BUY · ${cr(WEAPON_PRICES[w])}</button>`;
-        return `<div class="ddRow ${on ? 'active' : ''}"><div><b>${W.name}</b> <span class="dim">${dps} dmg/s per turret · ${range} km range</span></div>${btn}</div>`;
+        return `<div class="ddRow ${on ? 'active' : ''}"><div><b>${W.name}</b> <span class="dim">${kind} · ${dps} dmg/s per turret · ${range} km range</span></div>${btn}</div>`;
       }).join('');
       h += '<div class="ddSec">MODULE SLOTS · TAP A SLOT, THEN A MODULE</div><div class="ddSlots">';
       h += l.modules.map((m, i) => `<button data-a="slot" data-v="${i}" class="${this.slot === i ? 'sel' : ''}"><small>${MODULE_KEYS[i]}</small>${MODULES[m].short}</button>`).join('');

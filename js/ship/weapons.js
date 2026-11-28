@@ -47,6 +47,11 @@ export class WeaponSystem {
   }
   spread(d, s) { d.x += (Math.random() - 0.5) * s * 2; d.y += (Math.random() - 0.5) * s * 2; d.z += (Math.random() - 0.5) * s * 2; return d.normalize(); }
 
+  /** Effective reach of the primary weapon in world units. */
+  primaryRange() {
+    const P = this.primary; if (!P) return 0;
+    return P.kind === 'beam' ? P.range * this.ship.mods.boltSpeed : P.speed * P.life * this.ship.mods.boltSpeed * 0.95;
+  }
   /** Firing anything drops a cloak. */
   reveal() { if (this.ship.mods.cloaked) { this.ship.removeEffect('cloak'); this.emit('decloak'); } }
   /** Queue a guided salvo from the launchers (used by modules). Returns false if the hull has none. */
@@ -71,7 +76,19 @@ export class WeaponSystem {
     }
 
     // ---- primary / railgun
-    if (cmd.fire && P) {
+    this.beaming = false;
+    if (cmd.fire && P && P.kind === 'beam' && ship.power.oc !== 'wep') {
+      if (!this.overheated && this.bearingCount > 0) {
+        this.reveal(); this.beaming = true;
+        for (const t of model.primary) {
+          if (!t.bearing) continue;
+          const d = this.muzzle(t, _mz);
+          this.combat.fireBeam(ship, _mz, d, P.range * mods.boltSpeed, P.dps * mul * dt / Math.max(1, this.bearingCount * 0.5), P.width);
+        }
+        this.heat += P.heatPerSec * dt;
+        if (this.heat >= 100) { this.heat = 100; this.overheated = true; this.emit('overheat'); }
+      }
+    } else if (cmd.fire && P) {
       if (ship.power.oc === 'wep') {
         if (this.railCd <= 0) { this.fireRail(aim); this.railCd = WEAPONS.railgun.interval; }
       } else if (!this.overheated && this.cd <= 0 && this.bearingCount > 0) {
@@ -121,7 +138,7 @@ export class WeaponSystem {
       }
       const d = this.spread(this.muzzle(q.t, _mz), q.def.spread);
       this.reveal();
-      this.combat.fireBolt(ship, q.def.style, _mz, d, q.def.speed * mods.boltSpeed, q.def.life, q.def.damage * mul);
+      this.combat.fireBolt(ship, q.def.style, _mz, d, q.def.speed * mods.boltSpeed, q.def.life, q.def.damage * mul, q.def.splash || 0);
       this.emit('recoil', q.def === BR ? 1.4 : 0.6);
     }
     // ---- point defense vs incoming missiles
@@ -137,7 +154,7 @@ export class WeaponSystem {
           best.group.getWorldPosition(_start); _start.addScaledVector(ship.physics.up, 3);
           const tt = _start.distanceTo(m.pos) / this.pd.speed;
           _dir.copy(m.vel).sub(ship.vel).multiplyScalar(tt).add(m.pos).sub(_start).normalize();
-          this.combat.fireBolt(ship, 'light', _start, this.spread(_dir, this.pd.spread), this.pd.speed, this.pd.life, this.pd.damage);
+          this.combat.fireBolt(ship, 'tracer', _start, this.spread(_dir, this.pd.spread), this.pd.speed, this.pd.life, this.pd.damage);
         } else this.pdCd = 0.1;
       }
     }

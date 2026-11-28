@@ -6,13 +6,13 @@ export const HULL_PRICES = { dreadnought: 0, aegisDestroyer: 6000, artilleryCrui
 
 /** Primary weapons each hull can mount (first entry = factory default, free). */
 export const PRIMARY_OPTIONS = {
-  dreadnought: ['plasmaCannon', 'pulseLaser', 'kineticRail'],
-  aegisDestroyer: ['heavyAutocannon', 'plasmaCannon', 'pulseLaser'],
-  artilleryCruiser: ['kineticRail', 'plasmaCannon'],
-  tacticalCruiser: ['pulseLaser', 'heavyAutocannon'],
-  aegisCorvette: ['raiderPlasma', 'pulseLaser'],
+  dreadnought: ['plasmaCannon', 'beamLaser', 'plasmaBlaster', 'pulseLaser', 'kineticRail'],
+  aegisDestroyer: ['heavyAutocannon', 'pulseLaser', 'beamLaser', 'plasmaCannon', 'plasmaBlaster'],
+  artilleryCruiser: ['kineticRail', 'plasmaBlaster', 'beamLaser', 'plasmaCannon'],
+  tacticalCruiser: ['pulseLaser', 'beamLaser', 'heavyAutocannon', 'plasmaBlaster'],
+  aegisCorvette: ['raiderPlasma', 'pulseLaser', 'beamLaser'],
 };
-export const WEAPON_PRICES = { plasmaCannon: 2000, heavyAutocannon: 2000, pulseLaser: 2500, kineticRail: 4000, raiderPlasma: 2000 };
+export const WEAPON_PRICES = { plasmaCannon: 2000, heavyAutocannon: 2000, pulseLaser: 2500, kineticRail: 4000, raiderPlasma: 2000, beamLaser: 4500, plasmaBlaster: 3500 };
 
 /** Modules any hull can fit, plus each hull's specialist modules. */
 export const UNIVERSAL_MODULES = ['emergencyRepair', 'afterburner', 'flakScreen', 'shieldRecharge', 'emergencyWarp', 'scanPulse'];

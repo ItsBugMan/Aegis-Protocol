@@ -34,6 +34,7 @@ which still runs straight from a pasted file.
 | Sector map / next nav target | MAP / NAV | M / N |
 | Dock / salvage (context) | Context button | H or Enter |
 | Wingman orders | WING | Y |
+| Auto-fire at locked target | AUTO | U |
 | Cycle target lock | LOCK | Tab |
 | Tactical zoom | ZOOM | Z |
 | Route power | WEP / SHD / ENG / BAL | 1 / 2 / 3 / 4 |
@@ -42,6 +43,33 @@ which still runs straight from a pasted file.
 
 Route to a subsystem, then route to it again to push it to 100% and **overcharge** it:
 WEP = piercing railgun, SHD = damage-absorbing barrier, ENG = emergency burn.
+
+## Graphics
+
+Rendering is fully procedural (no downloaded art). The graphics are:
+
+- HDR bloom, real-time sun shadows, MSAA, sun lens flare, vignette and film grain.
+- PBR hull materials generated at load time: albedo, normal, roughness/metal and lit-window maps.
+- Bevelled armour plates, dense surface detail and detailed turrets and engine bells.
+- Effects: smoke, spark streaks, shockwaves, tumbling debris and dynamic explosion lighting.
+
+Pick **GRAPHICS: LOW / MED / HIGH / ULTRA** on the start screen (the page reloads), or add `?gfx=low` to the URL.
+LOW turns off bloom, shadows and dynamic lights for older phones.
+
+## Weapons
+
+| Weapon | Type |
+|---|---|
+| Plasma Cannon / Burst Plasma | Energy bolts |
+| Pulse Laser | Fast bright laser streaks |
+| Beam Laser | Continuous hitscan beam (damage and heat per second) |
+| Plasma Blaster | Slow heavy plasma orbs with splash damage |
+| Autocannons | Kinetic tracers |
+| Kinetic Railgun | Hypervelocity slugs with trails |
+| Broadside batteries, missiles, heavy torpedoes, point defense, overcharge railgun | |
+
+Alternate primaries are bought and mounted at the drydock. **AUTO** (U) fires every weapon that can reach your
+locked target. Ships, shots and missiles collide with asteroids and structures; jump gates stay open in the middle.
 
 ## Classes & modules
 
@@ -93,12 +121,12 @@ index.html            HUD markup, import map, on-screen error reporter
 css/hud.css
 js/main.js            boot, game loop, player wiring, targeting
 js/config/            game tuning, blueprints, weapons, factions, modules, sectors, economy, campaign
-js/core/              utils, shared assets, input, camera rig, particle/bolt pools
+js/core/              utils, procedural PBR assets, quality presets, render pipeline (bloom/post), VFX, input, camera, pools
 js/ship/              ship entity, procedural ship factory, physics, power, shields, weapons
 js/ai/                AI controller (drives ships through the same command interface as the player)
 js/combat/            combat manager (hits, collisions, deaths), missiles, wave director, wingmen
 js/campaign/          mission tracker (objectives, scripted assaults, gate routing)
-js/world/             sector loader, planets, stations & jump gates, encounter director
+js/world/             sector loader, planets, stations & jump gates, collision world, encounter director
 js/ui/                HUD, sector map, drydock
 ```
 
@@ -109,3 +137,4 @@ js/ui/                HUD, sector map, drydock
 3. ✅ Active modules (Q/E/R/F), all five playable classes, class picker
 4. ✅ Open world: cruise drive, jump gates, four sectors, dynamic encounters, docking, saves
 5. ✅ Stations: drydock (repair, hulls, loadouts), AI wingmen, 7-mission campaign
+6. ✅ Visual overhaul: PBR materials, bloom, shadows, detailed models, new weapons and effects, environment collisions, auto-fire, quality presets

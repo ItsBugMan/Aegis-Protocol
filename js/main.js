@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { isTouch, clamp, wrapAngle } from './core/utils.js';
 import { initAssets, cloakMaterial } from './core/assets.js';
+import { RenderPipeline } from './core/renderPipeline.js';
+import { VFX } from './core/vfx.js';
+import { Q, QUALITY_ID, cycleQuality, PRESETS } from './core/quality.js';
 import { ParticlePool } from './core/pools.js';
 import { InputManager } from './core/inputManager.js';
 import { CameraRig } from './core/cameraRig.js';
@@ -28,14 +31,11 @@ import { HULL_PRICES } from './config/economy.js';
 
 /* ---------------- renderer / scene ---------------- */
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-const RES_STEPS = [0.75, 1, 1.25, 1.5, 2];
-let resScale = isTouch ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, 2);
-renderer.setPixelRatio(resScale);
-renderer.setSize(innerWidth, innerHeight, false);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
+const pipeline = new RenderPipeline(canvas);
+const renderer = pipeline.renderer;
+renderer.info.autoReset = false;
+const RES_STEPS = [0.75, 1, 1.25, 1.5, 2, 2.5];
+let resScale = pipeline.pixelRatio;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(GAME.camera.fov, innerWidth / innerHeight, 1, 200000);
 initAssets(renderer);
@@ -45,14 +45,17 @@ const params = new URLSearchParams(location.search);
 const save = loadSave();
 const world = new SectorWorld(scene, renderer);
 const fx = new ParticlePool(4000); scene.add(fx.points);
-const combat = new CombatManager(scene, fx);
+const vfx = new VFX(scene, fx);
+const combat = new CombatManager(scene, fx, vfx);
+combat.world = world;
+pipeline.init(scene, camera);
 const input = new InputManager(canvas);
 const rig = new CameraRig(camera);
 const hud = new HUD();
 const btn = (id) => document.getElementById(id);
 
 const G = {
-  player: null, combat, director: null, encounters: null, renderer, input, fx, hud, rig, world,
+  player: null, combat, director: null, encounters: null, renderer, input, fx, vfx, hud, rig, world, autofire: false, hitFx: 0,
   mode: 'open', modeText: '', credits: save.credits, score: 0, kills: 0, frameMs: 16, time: 0,
   lock: null, lockHold: 0, lead: new THREE.Vector3(), assisted: false, incoming: 0,
   nav: null, autopilot: false, action: null, jumping: null,
@@ -188,6 +191,14 @@ input.bindTap(btn('helpBtn'), 'help');
 input.bindTap(btn('mapBtn'), 'map');
 input.bindTap(btn('navBtn'), 'nav');
 input.bindTap(btn('wingBtn'), 'wing');
+input.bindTap(btn('autoBtn'), 'auto');
+btn('gfxBtn').textContent = `GRAPHICS: ${Q.name} ▸`;
+btn('gfxBtn').addEventListener('click', () => {
+  const next = cycleQuality();
+  btn('gfxBtn').textContent = `GRAPHICS: ${PRESETS[next].name} · RELOADING…`;
+  if (G.mode === 'open' && state === 'play') persist();
+  setTimeout(() => location.reload(), 250);
+});
 document.querySelectorAll('.pbtn').forEach((b) => input.bindTap(b, 'route:' + b.dataset.sys));
 document.querySelectorAll('.mbtn').forEach((b) => input.bindTap(b, 'module:' + b.dataset.slot));
 if (isTouch) document.body.classList.add('touch');
@@ -198,6 +209,7 @@ combat.on((type, e) => {
   if (type === 'hit') {
     if (e.ship === player) {
       hud.damageFlash(e.res.facing, e.res.hullDmg > 0);
+      if (e.res.hullDmg > 0) G.hitFx = Math.min(1, G.hitFx + 0.5);
       rig.shake = Math.max(rig.shake, e.res.hullDmg > 0 ? 2.5 : 0.8);
       if (e.res.broke) hud.toast(`${FACING_NAME[e.res.facing]} SHIELDS DOWN`, 1.2);
     } else if (e.owner === player) hud.hitMarker(false);
@@ -460,13 +472,17 @@ function handleEvents() {
     else if (e === 'cruise') { if (state === 'play' && player.alive) toggleCruise(); }
     else if (e === 'map') { if (G.mode === 'open') mapView.toggle(mapState); else nag('MAP IS FOR OPEN WORLD'); }
     else if (e === 'nav') cycleNav();
+    else if (e === 'auto') {
+      G.autofire = !G.autofire; btn('autoBtn').classList.toggle('on', G.autofire);
+      hud.toast(G.autofire ? 'AUTO-FIRE ON · ALL WEAPONS ENGAGE YOUR LOCK IN RANGE' : 'AUTO-FIRE OFF', 1.6);
+    }
     else if (e === 'wing') {
       if (!G.wingmen.ships.length) nag('NO WINGMEN · HIRE ESCORTS AT A DRYDOCK');
       else hud.toast(`WING ORDERS · ${ORDER_NAME[G.wingmen.cycleOrders()]}`, 1.4);
     }
     else if (e === 'res') {
       const i = RES_STEPS.findIndex((r) => r >= resScale - 0.01); resScale = RES_STEPS[(i + 1) % RES_STEPS.length];
-      renderer.setPixelRatio(resScale); world.setPixelRatio(resScale); resize(); hud.toast(`RENDER SCALE ${resScale}×`, 1);
+      pipeline.setPixelRatio(resScale); world.setPixelRatio(resScale); resize(); hud.toast(`RENDER SCALE ${resScale}×`, 1);
     }
     else if (e === 'help') { overlay.style.display = 'flex'; selectClass(player.bp.id); selectMode(G.mode); }
   }
@@ -507,7 +523,7 @@ function updateLock(dt) {
 }
 
 /* ---------------- loop ---------------- */
-function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function resize() { pipeline.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 if (window.visualViewport) visualViewport.addEventListener('resize', resize);
 
@@ -537,7 +553,32 @@ function openWorldFlight(dt, cmd) {
 }
 
 const clock = new THREE.Clock();
+let fpsAcc = 0, fpsN = 0, fpsWarned = false;
+function fpsWatch(dt) {
+  if (fpsWarned || state !== 'play' || QUALITY_ID === 'low') return;
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > 12) {
+    const fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0;
+    if (fps < 32) { fpsWarned = true; hud.toast(`LOW FPS (${fps.toFixed(0)}) · LOWER GRAPHICS IN THE ? MENU`, 4); }
+  }
+}
 const markerList = [];
+
+/**
+ * Auto-fire: with a lock, every weapon that can reach it fires at its lead point.
+ * Turrets track the target instead of the reticle while it's on.
+ */
+const _auto = new THREE.Vector3(), _autoDir = new THREE.Vector3();
+function autoFire(cmd, p) {
+  const t = G.lock;
+  if (!t || !t.alive || p.cruise.engaged) return;
+  _auto.copy(G.lead); _autoDir.subVectors(_auto, p.pos).normalize();
+  cmd.aimPoint = _auto; cmd.aimDir = _autoDir;
+  const d = t.pos.distanceTo(p.pos), w = p.weapons;
+  if (d < w.primaryRange()) cmd.fire = true;
+  if (w.broadside && d < w.broadside.speed * w.broadside.life * 0.85) cmd.broadside = true;
+  if (w.launcher && w.launchReload <= 0 && d > w.launcher.minRange && d < w.launcher.maxRange) cmd.launch = true;
+}
 
 function step(dt) {
   G.time += dt;
@@ -549,6 +590,8 @@ function step(dt) {
   const playing = state === 'play' && player.alive;
   const cmd = G.cmd;
   Object.assign(cmd, raw); cmd.target = G.lock;
+  cmd.aimPoint = rig.aimPoint; cmd.aimDir = rig.aimDir;
+  if (playing && G.autofire) autoFire(cmd, player);
   if (playing && G.mode === 'open') openWorldFlight(dt, cmd);
   if (G.jumping) return;
   player.update(dt, playing ? cmd : IDLE);
@@ -559,6 +602,7 @@ function step(dt) {
   if (state !== 'menu') {
     for (const s of combat.ships) if (s.ai && s.alive) s.update(dt, s.ai.update(dt));
     combat.update(dt);
+    combat.endFrame();
     world.collide(combat.ships, combat, dt);
     combat.sweep();
     if (G.mode === 'survival') G.director.update(dt);
@@ -587,6 +631,10 @@ function frame() {
   world.update(dt, camera, player.vel, player.physics.cruising);
   fx.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   fx.update(dt);
+  vfx.update(dt, camera, renderer);
+  world.focusShadows(rig.focus, Math.max(320, player.bp.length * 2.2));
+  G.hitFx = Math.max(0, G.hitFx - dt * 3); pipeline.setHit(G.hitFx);
+  fpsWatch(dt);
   markerList.length = 0;
   for (const poi of world.pois) {
     if (poi.kind !== 'station' && poi.kind !== 'gate') continue;
@@ -608,7 +656,8 @@ function frame() {
   hud.updateLead(camera, G.lead, !!G.lock && player.alive && !player.cruise.engaged);
   hud.update(dt, G);
   if (mapView.open && ((G.time * 4) | 0) !== mapView._tick) { mapView._tick = (G.time * 4) | 0; mapView.draw(); }
-  renderer.render(scene, camera);
+  renderer.info.reset();
+  pipeline.render(G.time);
   G.frameMs = performance.now() - t0;
 }
 
@@ -623,7 +672,7 @@ window.__aegisBooted = true;
 window.__aegis = G;
 Object.assign(G, { useModule, startRun, setNav, toggleCruise, cycleNav, startJump, dock, drydock, refit });
 /** Test hook: advance the simulation without rendering. */
-window.__aegisSim = (seconds, dt = 1 / 30) => { for (let t = 0; t < seconds; t += dt) { step(dt); fx.update(dt); } };
+window.__aegisSim = (seconds, dt = 1 / 30) => { for (let t = 0; t < seconds; t += dt) { step(dt); fx.update(dt); vfx.update(dt, camera, renderer); } };
 const engage = btn('engage');
 engage.disabled = false; engage.textContent = 'ENGAGE';
 frame();

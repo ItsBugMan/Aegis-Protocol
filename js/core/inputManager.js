@@ -31,7 +31,7 @@ export class InputManager {
       const map = {
         Digit1: 'route:wep', Digit2: 'route:shd', Digit3: 'route:eng', Digit4: 'route:bal',
         KeyZ: 'zoom', KeyV: 'zoom', KeyT: 'align', Tab: 'lock',
-        KeyB: 'cruise', KeyM: 'map', KeyN: 'nav', KeyH: 'act', Enter: 'act', KeyY: 'wing',
+        KeyB: 'cruise', KeyM: 'map', KeyN: 'nav', KeyH: 'act', Enter: 'act', KeyY: 'wing', KeyU: 'auto',
         F3: 'debug', KeyP: 'debug', Backquote: 'debug',
         KeyQ: 'module:0', KeyE: 'module:1', KeyR: 'module:2', KeyF: 'module:3',
       };

@@ -88,6 +88,7 @@
     <button class="tbtn" id="mapBtn">MAP</button>
     <button class="tbtn" id="navBtn">NAV</button>
     <button class="tbtn" id="wingBtn">WING</button>
+    <button class="tbtn" id="autoBtn">AUTO</button>
     <button class="tbtn" id="alignBtn">PITCH:LVL</button>
     <button class="tbtn" id="dbgBtn">DBG</button>
     <button class="tbtn" id="helpBtn">?</button>
@@ -136,11 +137,12 @@
 <div id="overlay" class="ovl">
   <div class="card panel">
     <h1>AEGIS PROTOCOL</h1>
-    <h2>MILESTONE 5 · CHOOSE YOUR WARSHIP AND MODE</h2>
+    <h2>MILESTONE 6 · CHOOSE YOUR WARSHIP AND MODE</h2>
     <div id="modeRow">
       <button class="mode sel" data-mode="open"><b>OPEN WORLD</b><span id="modeOpenSub">Explore four sectors, take on encounters, earn credits.</span></button>
       <button class="mode" data-mode="survival"><b>WAVE SURVIVAL</b><span>Hold the line against endless Red Talon waves.</span></button>
     </div>
+    <button id="gfxBtn" class="gfx">GRAPHICS: HIGH ▸</button>
     <div id="classGrid"></div>
     <div id="classInfo"></div>
     <details id="controls">
@@ -154,7 +156,7 @@
           TORP: guided launcher at your lock<br>
           Four module buttons (above the power row)<br>
           CRUISE: cruise drive · MAP / NAV (top right) · context button: dock / salvage<br>
-          LOCK: cycle targets · ZOOM: tactical zoom<br>
+          LOCK: cycle targets · ZOOM: tactical zoom · AUTO (top right): auto-fire at your lock<br>
           WEP / SHD / ENG: route power, tap again to overcharge · BAL: rebalance
         </div>
         <div><b>DESKTOP</b>
@@ -165,6 +167,7 @@
           G: launcher · Q / E / R / F: modules<br>
           B: cruise drive · M: map · N: next nav target · H: dock / salvage<br>
           Y: wingman orders (engage / focus my target / form up)<br>
+          U: auto-fire (all weapons engage your lock when in range)<br>
           Tab: cycle lock · Z: zoom · Wheel: distance<br>
           1 / 2 / 3: route power, again to overcharge · 4: balance<br>
           T: pitch mode · F3 or P: debug

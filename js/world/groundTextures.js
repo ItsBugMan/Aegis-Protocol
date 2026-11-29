@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { Q } from '../core/quality.js';
-import { generateGround } from './groundGen.js';
+import { generateGround, groundNormals } from './groundGen.js';
 
 /*
  * Procedural, tileable ground materials for planet surfaces (four layers + two detail normal maps per
  * world kind). Generated in a worker while you approach a planet; cached per kind.
  */
 const ready = {}, pending = {};
-let worker = null, aniso = 8;
+let pool = null, aniso = 8;
+const POOL = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
 
 function tex(data, N, srgb) {
   const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
@@ -29,11 +30,18 @@ export function prefetchGround(kind) {
   if (pending[kind]) return pending[kind];
   pending[kind] = new Promise((resolve) => {
     try {
-      if (!worker) worker = new Worker(new URL('./groundWorker.js', import.meta.url), { type: 'module' });
-      const onMsg = (e) => { if (e.data.kind !== kind) return; worker.removeEventListener('message', onMsg); resolve(wrapResult(kind, e.data)); };
-      worker.addEventListener('message', onMsg);
-      worker.addEventListener('error', () => resolve(groundTextures(kind)), { once: true });
-      worker.postMessage({ kind, N: Q.groundTex });
+      if (!pool) pool = Array.from({ length: POOL }, () => new Worker(new URL('./groundWorker.js', import.meta.url), { type: 'module' }));
+      const N = Q.groundTex, data = [], hgt = [];
+      let left = 4;
+      const onMsg = (e) => {
+        if (e.data.kind !== kind) return;
+        data[e.data.li] = e.data.data; hgt[e.data.li] = e.data.hgt;
+        if (--left) return;
+        for (const w of pool) w.removeEventListener('message', onMsg);
+        resolve(wrapResult(kind, { N, layers: data, ...groundNormals(hgt, N) }));
+      };
+      for (const w of pool) { w.addEventListener('message', onMsg); w.addEventListener('error', () => resolve(groundTextures(kind)), { once: true }); }
+      for (let li = 0; li < 4; li++) pool[li % POOL].postMessage({ kind, N, li });   // layers build in parallel
     } catch (_) { resolve(groundTextures(kind)); }
   });
   return pending[kind];

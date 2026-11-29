@@ -385,6 +385,8 @@ function loadSector(id, at = null) {
   G.nav = null;
   placePlayer(at);
   if (G.mode === 'open') { G.wingmen.spawnAll(); if (G.route) followRoute(); autoTrack(); battles.check(world.def.id); }
+  // build ground materials for this system's landable worlds in the background, before anyone descends
+  for (const p of world.pois) if (p.kind === 'planet' && p.landable) prefetchGround(surfaceProfile(p.planet).kind);
 }
 /* ---------------- planet surfaces ---------------- */
 function pirateFor(def) { const o = politics.owner(def.id); return o && isPirate(o) ? o : (SYS[def.id].x > 0 ? 'talon' : 'wolf'); }

@@ -180,7 +180,7 @@ export class Terrain {
     this.height = makeHeight(planet, seed, sites);
     const N = makeNoise(seed ^ 0x99), color = weightFn(this.prof.kind, this.prof.sea ?? -1e9, N);
     this.group = new THREE.Group();
-    const seg = this.seg = { low: 110, med: 150, high: 190, ultra: 230 }[QUALITY_ID] || 150;
+    const seg = this.seg = { low: 110, med: 160, high: 240, ultra: 320 }[QUALITY_ID] || 150;
     const H = SURF.half, cell = this.cell = (2 * H) / seg;
     this.grid = new Float32Array((seg + 1) * (seg + 1));
     for (let j = 0; j <= seg; j++) for (let i = 0; i <= seg; i++) this.grid[j * (seg + 1) + i] = this.height(-H + i * cell, -H + j * cell);

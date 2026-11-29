@@ -67,6 +67,22 @@ function normalMap(hgt, N, strength) {
 }
 
 
+/** One layer: { data RGBA, hgt heights }. */
+export function generateLayer(kind, N, li) {
+  const T = makeTileNoise(kind.length * 7919 + 13), fn = layerFns(kind, T)[li];
+  const data = new Uint8Array(N * N * 4), hgt = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const [r, g, b, h] = fn(x / N, y / N), i = y * N + x;
+    data[i * 4] = clamp(r, 0, 255); data[i * 4 + 1] = clamp(g, 0, 255); data[i * 4 + 2] = clamp(b, 0, 255); data[i * 4 + 3] = 255; hgt[i] = h;
+  }
+  return { data, hgt };
+}
+/** Detail normal maps from layer heights (flat ground from layers 0+1, cliffs from layer 2). */
+export function groundNormals(heights, N) {
+  const s = N / 512, flat = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) flat[i] = heights[0][i] * 0.7 + heights[1][i] * 0.3;
+  return { nFlat: normalMap(flat, N, 1.6 * s), nRock: normalMap(heights[2], N, 3.2 * s) };
+}
 /** Raw RGBA layers + two normal maps for a world kind at N×N. */
 export function generateGround(kind, N) {
   const T = makeTileNoise(kind.length * 7919 + 13), fns = layerFns(kind, T);

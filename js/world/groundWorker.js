@@ -1,6 +1,6 @@
-import { generateGround } from './groundGen.js';
-/** Background ground-texture generation: post { kind, N } → { kind, N, layers[], nFlat, nRock } (buffers transferred). */
+import { generateLayer } from './groundGen.js';
+/** Background ground-texture generation, one layer per message: { kind, N, li } → { kind, li, data, hgt }. */
 self.onmessage = (e) => {
-  const { kind, N } = e.data, g = generateGround(kind, N);
-  self.postMessage({ kind, ...g }, [...g.layers.map((l) => l.buffer), g.nFlat.buffer, g.nRock.buffer]);
+  const { kind, N, li } = e.data, g = generateLayer(kind, N, li);
+  self.postMessage({ kind, li, data: g.data, hgt: g.hgt }, [g.data.buffer, g.hgt.buffer]);
 };

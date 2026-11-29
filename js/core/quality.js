@@ -15,11 +15,11 @@ export const PRESETS = {
   },
   high: {
     name: 'HIGH', pixelRatio: 1.75, msaa: 4, bloom: true, bloomScale: 0.5, shadows: true, shadowSize: 2048,
-    lights: 4, texSize: 2048, groundTex: 1024, planetTex: 2, clouds: 170, weather: 2600, splat: 2, flare: true, grain: true, debris: 1, greeble: 1,
+    lights: 4, texSize: 2048, groundTex: 2048, planetTex: 4, clouds: 240, weather: 3200, splat: 2, flare: true, grain: true, debris: 1, greeble: 1,
   },
   ultra: {
     name: 'ULTRA', pixelRatio: 2.5, msaa: 4, bloom: true, bloomScale: 0.6, shadows: true, shadowSize: 4096,
-    lights: 6, texSize: 4096, groundTex: 1024, planetTex: 4, clouds: 260, weather: 4000, splat: 2, flare: true, grain: true, debris: 1.4, greeble: 1.3,
+    lights: 6, texSize: 4096, groundTex: 2048, planetTex: 4, clouds: 380, weather: 5000, splat: 2, flare: true, grain: true, debris: 1.4, greeble: 1.3,
   },
 };
 export const ORDER = ['low', 'med', 'high', 'ultra'];

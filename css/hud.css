@@ -409,3 +409,14 @@ body.portrait #joyHint { left: calc(140px * var(--s) + var(--sa-l)); bottom: cal
 .pwHead { color: var(--hud); letter-spacing: .14em; margin-bottom: 4px }
 .news { padding: 3px 0; border-bottom: 1px solid rgba(143, 233, 255, .06); line-height: 1.35 } .news span { color: var(--hud-dim); margin-right: 6px }
 .news.k-war { color: #ff9a9a } .news.k-battle { color: #ffc7a0 } .news.k-peace, .news.k-treaty { color: #a8ffd0 } .news.k-trade { color: #ffe39a } .news.k-expand { color: #9fb3c4 }
+
+/* ---- atmospheric entry / ascent telemetry ---- */
+#entryHud { display: none; position: absolute; left: 50%; top: calc(84px * var(--s, 1)); transform: translateX(-50%); min-width: calc(330px * var(--s, 1));
+  padding: calc(8px * var(--s, 1)) calc(14px * var(--s, 1)); background: rgba(6, 12, 20, .62); border: 1px solid rgba(255, 170, 90, .45); border-radius: 6px;
+  font: calc(12px * var(--s, 1)) / 1.5 'Share Tech Mono', monospace; color: #ffe2c4; letter-spacing: .06em; pointer-events: none; text-shadow: 0 0 6px rgba(255, 120, 40, .5); }
+#entryHud b { display: block; text-align: center; color: #ffb070; font-size: 1.15em; letter-spacing: .14em; }
+#entryHud .eRow { display: flex; gap: .6em; justify-content: space-between; }
+#entryHud .eRow span { color: rgba(255, 220, 190, .55); }
+#entryHud i { font-style: normal; } #entryHud i.warm { color: #ffb050; } #entryHud i.hot { color: #ff5a2a; }
+#entryHud em { font-style: normal; color: #8fe9ff; }
+#entryHud .eBar { height: 4px; margin: 4px 0; background: rgba(255, 255, 255, .1); } #entryHud .eBar i { display: block; height: 100%; background: linear-gradient(90deg, #ff8a3a, #ffd28a); }

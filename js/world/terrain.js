@@ -10,7 +10,7 @@ import { Q, QUALITY_ID } from '../core/quality.js';
  * coarse outer skirt that fades into fog, with oceans / lava seas / ice sheets and a sky dome.
  * The same height grid drives ship and projectile collisions, so what you see is what you hit.
  */
-export const SURF = { half: 20000, play: 12500, outer: 120000 };
+export const SURF = { half: 20000, play: 12500, outer: 360000 };
 
 const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 const hex = (h) => new THREE.Color(h);
@@ -187,7 +187,7 @@ export class Terrain {
     const mat = this.mat = splatMaterial(this.prof.kind, groundTextures(this.prof.kind));
     const inner = this.mesh(2 * H, seg, (x, z, i, j) => this.grid[j * (seg + 1) + i], color);
     inner.receiveShadow = true;
-    const os = 72, oc = SURF.outer / os;
+    const os = 180, oc = SURF.outer / os;
     const outer = this.mesh(SURF.outer, os, (x, z) => (Math.abs(x) < H - oc && Math.abs(z) < H - oc ? this.height(x, z) - 500 : this.height(x, z) - 30), color);
     inner.material = outer.material = mat;
     this.group.add(inner, outer);

@@ -14,7 +14,10 @@ export const ATMO = {
   on: { value: 0 }, fog: { value: new THREE.Color() }, sun: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() },
   density: { value: 1e-4 }, fall: { value: 1 / 1800 }, base: { value: 0 }, time: { value: 0 }, cover: { value: 0.3 },
   wind: { value: new THREE.Vector2(30, 12) }, flash: { value: 0 },
+  curve: { value: 0 },          // planet curvature drop per unit² of horizontal distance (1 / 2R); 0 in space
 };
+/** Visual planet radius for horizon curvature (stylised: the horizon drops away visibly from high altitude). */
+export const CURVE_R = 300000;
 
 /* ---------------- aerial perspective on built-in materials ---------------- */
 const FOG_PARS = `
@@ -31,10 +34,12 @@ vec3 applyAtmo(vec3 col, vec3 wp) {
 }`;
 const VERT_W = `
 #ifdef USE_INSTANCING
-  vAtmoW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+  vec4 atmoWP = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
 #else
-  vAtmoW = (modelMatrix * vec4(transformed, 1.0)).xyz;
-#endif`;
+  vec4 atmoWP = modelMatrix * vec4(transformed, 1.0);
+#endif
+  vAtmoW = atmoWP.xyz;
+  if (atmoCurve > 0.0) { vec2 atmoD = atmoWP.xz - cameraPosition.xz; atmoWP.y -= dot(atmoD, atmoD) * atmoCurve; gl_Position = projectionMatrix * viewMatrix * atmoWP; }`;
 
 /** Patch a built-in material so it fades into the planet's atmosphere with distance. Chains with existing hooks. */
 export function applyAtmo(mat) {
@@ -43,8 +48,8 @@ export function applyAtmo(mat) {
   const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    Object.assign(sh.uniforms, { atmoOn: ATMO.on, atmoFog: ATMO.fog, atmoSun: ATMO.sun, atmoSunCol: ATMO.sunCol, atmoDensity: ATMO.density, atmoFall: ATMO.fall, atmoBase: ATMO.base, atmoFlash: ATMO.flash });
-    sh.vertexShader = 'varying vec3 vAtmoW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_W);
+    Object.assign(sh.uniforms, { atmoCurve: ATMO.curve, atmoOn: ATMO.on, atmoFog: ATMO.fog, atmoSun: ATMO.sun, atmoSunCol: ATMO.sunCol, atmoDensity: ATMO.density, atmoFall: ATMO.fall, atmoBase: ATMO.base, atmoFlash: ATMO.flash });
+    sh.vertexShader = 'varying vec3 vAtmoW;\nuniform float atmoCurve;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_W);
     sh.fragmentShader = FOG_PARS + '\n' + sh.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = applyAtmo(gl_FragColor.rgb, vAtmoW);');
   };
   mat.customProgramCacheKey = () => (prevKey ? prevKey() : '') + '|atmo';
@@ -100,13 +105,13 @@ function skyMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
       uSun: ATMO.sun, uSunCol: ATMO.sunCol, uTime: ATMO.time, uCover: ATMO.cover, uFlash: ATMO.flash, uWind: ATMO.wind,
-      uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() },
+      uCurve: ATMO.curve, uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() },
       uCloudLit: { value: new THREE.Color() }, uCloudShade: { value: new THREE.Color() }, uSkyMul: { value: 1 }, uClouds: { value: 1 },
     },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
     fragmentShader: GLSL_NOISE + `
       uniform vec3 uSun, uSunCol, uZenith, uHorizon, uHaze, uCloudLit, uCloudShade; uniform vec2 uWind;
-      uniform float uTime, uCover, uFlash, uSkyMul, uClouds; varying vec3 vDir;
+      uniform float uTime, uCover, uFlash, uSkyMul, uClouds, uCurve; varying vec3 vDir;
       void main(){
         vec3 d = normalize(vDir); float y = d.y, sd = max(dot(d, uSun), 0.0);
         vec3 sky = mix(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), 0.45));
@@ -116,7 +121,7 @@ function skyMaterial() {
         sky += uSunCol * exp(-abs(y) * 16.0) * pow(sd, 2.0) * 0.22;
         sky *= uSkyMul;
         sky += uSunCol * smoothstep(0.99955, 0.99975, sd) * (1.0 - uCover * 0.9) * 24.0;
-        if (uClouds > 0.5 && y > -0.02) {
+        if (uClouds > 0.5 && y > -0.02 && cameraPosition.y < 3200.0) {
           vec2 p = d.xz / (y + 0.08) * 0.8 + uWind * uTime * 0.00004;
           float n = aFbm(p * 1.4, 6), n2 = aFbm(p * 1.4 + uSun.xz * 0.08, 4);
           float c = smoothstep(1.0 - uCover - 0.1, 1.0 - uCover + 0.28, n);
@@ -125,6 +130,16 @@ function skyMaterial() {
           sky = mix(sky, cc, c * smoothstep(-0.02, 0.16, y) * 0.96);
         }
         sky += vec3(0.75, 0.8, 1.0) * uFlash * 1.5;
+        // high altitude: the sky goes black above a thin glowing limb that drops below the horizon
+        float alt = cameraPosition.y, spaceK = smoothstep(2500.0, 11000.0, alt);
+        if (spaceK > 0.0 && uCurve > 0.0) {
+          float dip = -sqrt(4.0 * max(alt, 0.0) * uCurve);          // true horizon dip for the curved ground
+          float band = exp(-abs(y - dip) * 22.0), line = exp(-abs(y - dip) * 140.0);
+          vec3 space = uHorizon * band * 1.2 + mix(uHorizon, vec3(1.0), 0.5) * line * 0.8 + uZenith * 0.05 * exp(-max(y - dip, 0.0) * 6.0);
+          space += uSunCol * (pow(sd, 400.0) * 3.0 + pow(sd, 30.0) * 0.08);
+          space += uSunCol * smoothstep(0.99955, 0.99975, sd) * 24.0;
+          sky = mix(sky, space, spaceK);
+        }
         gl_FragColor = vec4(sky, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -149,13 +164,14 @@ function puffTexture() {
 function cloudMaterial(tex) {
   return new THREE.ShaderMaterial({
     uniforms: {
-      tPuff: { value: tex }, uSun: ATMO.sun, uSunCol: ATMO.sunCol, uFog: ATMO.fog, uTime: ATMO.time, uWind: ATMO.wind, uFlash: ATMO.flash,
+      tPuff: { value: tex }, uCurve: ATMO.curve, uSun: ATMO.sun, uSunCol: ATMO.sunCol, uFog: ATMO.fog, uTime: ATMO.time, uWind: ATMO.wind, uFlash: ATMO.flash,
       uLit: { value: new THREE.Color() }, uShade: { value: new THREE.Color() }, uOpacity: { value: 0.8 }, uFar: { value: 30000 },
     },
-    vertexShader: `uniform float uTime; uniform vec2 uWind; varying vec2 vUv; varying float vDepth; varying float vSeed; varying vec3 vW;
+    vertexShader: `uniform float uTime, uCurve; uniform vec2 uWind; varying vec2 vUv; varying float vDepth; varying float vSeed; varying vec3 vW;
       void main(){
         vec3 c = instanceMatrix[3].xyz; float sc = length(instanceMatrix[0].xyz); vSeed = instanceMatrix[1].x;
-        c.xz = mod(c.xz + uWind * uTime * 0.6 + 21000.0, 42000.0) - 21000.0;
+        c.xz = mod(c.xz + uWind * uTime * 0.6 - cameraPosition.xz + 21000.0, 42000.0) - 21000.0 + cameraPosition.xz;
+        vec2 cd = c.xz - cameraPosition.xz; c.y -= dot(cd, cd) * uCurve;
         vW = c;
         vec4 mv = modelViewMatrix * vec4(c, 1.0);
         float rot = vSeed * 6.283; vec2 o = position.xy * sc; o = vec2(o.x * cos(rot) - o.y * sin(rot), o.x * sin(rot) + o.y * cos(rot));
@@ -246,7 +262,7 @@ export class Atmosphere {
     const airless = kind === 'airless';
     ATMO.on.value = airless ? 0 : 1;
     ATMO.sun.value.copy(sunDir);
-    ATMO.flash.value = 0; ATMO.cover.value = this.w.cover;
+    ATMO.flash.value = 0; ATMO.cover.value = this.w.cover; ATMO.curve.value = 1 / (2 * CURVE_R);
     const R = mulberry32(seed ^ 0x5ca7);
     const a = R() * 6.28, ws = (this.w.heavy ? 120 : 40) * (0.6 + R() * 0.8);
     ATMO.wind.value.set(Math.cos(a) * ws, Math.sin(a) * ws);
@@ -335,7 +351,7 @@ export class Atmosphere {
     this.bolts = this.bolts.filter((b) => { if (b.t > 0) return true; this.group.remove(b.line); b.line.geometry.dispose(); b.line.material.dispose(); return false; });
   }
   dispose() {
-    ATMO.on.value = 0; ATMO.flash.value = 0;
+    ATMO.on.value = 0; ATMO.flash.value = 0; ATMO.curve.value = 0;
     this.scene.remove(this.group);
     this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
     if (this.puff) this.puff.dispose();

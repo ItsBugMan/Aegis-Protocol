@@ -8,14 +8,16 @@ import { Q } from './quality.js';
 
 /** Vignette + subtle film grain + slight chromatic fringe at the edges, applied after tone mapping. */
 const FinishShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: 0.035 }, uVignette: { value: 0.38 }, uHit: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: 0.035 }, uVignette: { value: 0.38 }, uHit: { value: 0 }, uHeat: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime; uniform float uGrain; uniform float uVignette; uniform float uHit; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime; uniform float uGrain; uniform float uVignette; uniform float uHit; uniform float uHeat; varying vec2 vUv;
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + uTime*61.0) * 43758.5453); }
     void main(){
-      vec2 d = vUv - 0.5; float r = dot(d, d);
+      vec2 uv = vUv + vec2(sin(vUv.y * 70.0 + uTime * 25.0), cos(vUv.x * 55.0 + uTime * 19.0)) * 0.0018 * uHeat;   // heat shimmer
+      vec2 d = uv - 0.5; float r = dot(d, d);
       float ca = 0.0025 * r * 4.0 + uHit * 0.006;
-      vec3 c = vec3(texture2D(tDiffuse, vUv + d*ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - d*ca).b);
+      vec3 c = vec3(texture2D(tDiffuse, uv + d*ca).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - d*ca).b);
+      c = mix(c, c * vec3(1.25, 0.8, 0.6) + vec3(0.12, 0.04, 0.0), uHeat * (0.25 + 0.75 * smoothstep(0.05, 0.5, r)));
       c *= 1.0 - uVignette * smoothstep(0.08, 0.55, r);
       c += (rnd(vUv) - 0.5) * uGrain;
       gl_FragColor = vec4(c, 1.0);
@@ -95,6 +97,8 @@ export class RenderPipeline {
   }
   /** Hit flash strength 0..1 (adds chromatic aberration for a moment). */
   setHit(v) { if (this.finish) this.finish.uniforms.uHit.value = v; }
+  /** Re-entry heating 0..1: warm edge glow and heat shimmer. */
+  setHeat(v) { if (this.finish) this.finish.uniforms.uHeat.value = v; }
   render(time) {
     if (this.composer) { this.finish.uniforms.uTime.value = time % 100; this.composer.render(); }
     else this.renderer.render(this.scene, this.camera);

@@ -90,7 +90,7 @@ export class CombatManager {
   nearestHostile(ship, maxDist = Infinity) {
     let best = null, bd = maxDist * maxDist;
     for (const s of this.ships) {
-      if (!s.alive || !this.hostile(s, ship)) continue;
+      if (!s.alive || s.inTransit || !this.hostile(s, ship)) continue;
       const d = s.pos.distanceToSquared(ship.pos);
       if (s.mods.cloaked && d > 300 * 300) continue;
       if (d < bd) { bd = d; best = s; }

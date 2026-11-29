@@ -119,10 +119,10 @@ export class SectorWorld {
     geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
     this.starMat = new THREE.ShaderMaterial({
-      uniforms: { uPR: { value: this.renderer.getPixelRatio() } },
-      vertexShader: `attribute vec3 aColor; attribute float aSize; uniform float uPR; varying vec3 vC;
-        void main(){ vC=aColor; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=max(aSize*uPR,1.0); }`,
-      fragmentShader: `varying vec3 vC; void main(){ vec2 c=gl_PointCoord-0.5; float a=1.0-smoothstep(0.15,0.5,length(c)); gl_FragColor=vec4(vC,a); }`,
+      uniforms: { uPR: { value: this.renderer.getPixelRatio() }, uAlpha: { value: 1 }, uDip: { value: -2 } },
+      vertexShader: `attribute vec3 aColor; attribute float aSize; uniform float uPR; varying vec3 vC; varying float vY;
+        void main(){ vC=aColor; vY=normalize(position).y; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=max(aSize*uPR,1.0); }`,
+      fragmentShader: `uniform float uAlpha, uDip; varying vec3 vC; varying float vY; void main(){ vec2 c=gl_PointCoord-0.5; float a=1.0-smoothstep(0.15,0.5,length(c)); gl_FragColor=vec4(vC,a*uAlpha*smoothstep(uDip+0.01,uDip+0.05,vY)); }`,
       transparent: true, depthWrite: false,
     });
     this.stars = new THREE.Points(geo, this.starMat); this.stars.frustumCulled = false; this.stars.renderOrder = -1;
@@ -338,7 +338,7 @@ export class SectorWorld {
           return true;
         });
       }
-      if (this.terrain && !s.bp.static) {
+      if (this.terrain && !s.bp.static && !s.inTransit) {
         for (const h of s.hitWorld) {
           const g = this.terrain.heightAt(h.c.x, h.c.z), pen = g - (h.c.y - h.r);
           if (pen <= 0) continue;
@@ -352,7 +352,7 @@ export class SectorWorld {
           }
         }
         const lim = SURF.play + 2500, d = Math.hypot(s.pos.x, s.pos.z);   // hard edge of the playable area
-        if (d > lim) { s.pos.x *= lim / d; s.pos.z *= lim / d; }
+        if (d > lim && !s.inTransit) { s.pos.x *= lim / d; s.pos.z *= lim / d; }
       }
       for (const p of this.pois) {
         if (p.kind !== 'planet') continue;
@@ -365,6 +365,11 @@ export class SectorWorld {
   update(dt, cam, shipVel, cruising = false) {
     this.t += dt;
     if (this.atmo) this.atmo.update(dt, this.t, cam, this.terrain ? (x, z) => this.terrain.heightAt(x, z) : null);
+    if (this.atmo && this.atmo.sky) {   // stars come out as you climb out of the atmosphere
+      const k = Math.min(1, Math.max(0, (cam.position.y - 3000) / 8000));
+      this.starMat.uniforms.uAlpha.value = k; this.stars.visible = k > 0.01;
+      this.starMat.uniforms.uDip.value = -Math.sqrt(4 * Math.max(0, cam.position.y) / (2 * 300000));
+    } else { this.starMat.uniforms.uAlpha.value = 1; this.starMat.uniforms.uDip.value = this.terrain ? -Math.sqrt(4 * Math.max(0, cam.position.y) / (2 * 300000)) : -2; }
     this.stars.position.copy(cam.position);
     this.sunCore.position.copy(cam.position).addScaledVector(SUN_DIR, 70000);
     this.sunHalo.position.copy(this.sunCore.position);

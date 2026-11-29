@@ -200,7 +200,7 @@ export class EntrySequence {
     const left = Math.max(0, this.P.T - this.t);
     return {
       phase: this.phase(s), alt: ph.pos.y * 8 / 1000, speed: sp, mach: this.P.sound ? sp / this.P.sound : 0,
-      temp: Math.round(20 + (this.h || 0) * 1630), g: this.mode === 'ascent' ? 1.2 + s * 2.2 : 0.4 + (this.h || 0) * 4.6, left, warp: this.warp, s,
+      temp: Math.round(20 + (this.h || 0) * 1630), g: this.mode === 'ascent' ? 1.2 + s * 2.2 : this.airless ? (s > 0.25 ? 1.4 + s * 0.8 : 0.05) : 0.4 + (this.h || 0) * 4.6, left, warp: this.warp, s,
     };
   }
   finish() {

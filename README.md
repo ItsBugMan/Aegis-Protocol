@@ -149,6 +149,32 @@ you. Taking work against a power makes it hostile until the job is done. Plot mu
 
 Regenerate the star data with `python3 tools/build_galaxy.py hygdata_v41.csv open_exoplanet_catalogue.txt > js/config/galaxy/stars.js`.
 
+## True-scale star systems
+
+Every system is built at real scale:
+
+- **The star** sits at the centre with its true radius.
+- **Planets** orbit at real distances with real radii. Sol uses catalogue values: Earth at 1 AU with a 6,371 km
+  radius, Jupiter at 5.2 AU with 69,911 km. Other systems get plausible values from the star's luminosity and
+  the planet's type.
+- **The inhabited hub** orbits the main world. Stations, asteroid belts, battles and missions are grouped
+  around it.
+- **Jump gates** sit out beyond the outermost planet, in the direction of the system they lead to.
+
+**Supercruise** handles the distances. Speed builds exponentially and is capped by your distance to the
+nearest star, planet, station or gate, and by the distance left to your destination. It reaches hundreds
+of times light speed in open space, then slows on its own as you arrive. Crossing to a gas giant 0.9 AU
+away takes about half a minute; a gate several AU out, under a minute.
+
+Under the hood:
+
+- The star and planets draw in a separate pass with their own depth range. Very distant ones are drawn as
+  scaled-down stand-ins that look the same size from where you are.
+- A floating origin keeps everything precise. In space it shifts the world under you as you move; on a
+  planet it rotates the world about the planet's centre.
+- The HUD switches between m, km and AU, and between m/s, km/s and multiples of light speed (c). The
+  system map uses a log scale so the hub, planets and gates all fit on one screen.
+
 ## Planets
 
 Rocky, Earth-like, lava and small ice worlds can be fought over; gas giants and large ice giants cannot.

@@ -743,7 +743,7 @@ function openWorldFlight(dt, cmd) {
     }
     cr.target = G.nav ? G.nav.pos : null;
     if (cr.state === 'on' && G.nav && G.nav.kind !== 'gate') {
-      const stop = G.nav.radius + 1200 + p.physics.speed * 0.8;
+      const stop = G.nav.radius * (G.nav.kind === 'planet' ? 1.05 : 1) + 1200 + p.physics.speed * 0.8;
       if (p.pos.distanceTo(G.nav.pos) < stop) cr.drop('arrived');
     }
     if (cr.state === 'on' && !G.surface && G.encounters.maybeInterdict(dt)) cr.drop('interdicted');

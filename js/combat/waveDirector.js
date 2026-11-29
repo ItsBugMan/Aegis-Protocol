@@ -18,8 +18,9 @@ export class WaveDirector {
   composition(n) {
     const W = GAME.waves;
     if (n <= W.length) return W[n - 1];
-    const ships = [['corvette', 2 + Math.floor(n / 3)], ['destroyer', 1 + Math.floor((n - 4) / 2)]];
-    if (n % 3 === 0) ships.push(['talonDreadnought', 1 + Math.floor((n - 6) / 6)]);
+    const ships = [['corvette', 1 + Math.floor(n / 4)], ['raider', 1 + Math.floor(n / 4)], ['frigate', Math.floor(n / 3)], ['destroyer', 1 + Math.floor((n - 4) / 2)]];
+    if (n % 3 === 0) ships.push([n % 6 === 0 ? 'npcCarrier' : 'talonDreadnought', 1 + Math.floor((n - 6) / 6)]);
+    if (n >= 8) ships.push(['npcHeavyCruiser', Math.floor((n - 6) / 3)]);
     return { name: 'Escalation', ships };
   }
   describe(comp) {

@@ -302,6 +302,7 @@ export class CombatManager {
       const a = S[i]; if (!a.alive) continue;
       for (let j = i + 1; j < S.length; j++) {
         const b = S[j]; if (!b.alive) continue;
+        if ((a.ai && a.ai.home === b) || (b.ai && b.ai.home === a) || (a.ai && b.ai && a.ai.home && a.ai.home === b.ai.home)) continue; // squadrons launch through their own deck
         const minD = (a.boundR + b.boundR) * 0.55;
         _v.subVectors(b.pos, a.pos); const d = _v.length();
         if (d >= minD || d < 1e-3) continue;

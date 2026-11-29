@@ -20,11 +20,15 @@ export class BattleManager {
     const f = this.P.frontAt(sysId);
     if (f) this.spawn(f);
   }
+  /** Fleet composition scales with the power's strength; pirates field raiders. */
   fleet(power) {
-    const str = this.P.s.str[power] || 30;
-    const n = Math.max(2, Math.min(6, Math.round(str / 45) + 1));
+    const str = this.P.s.str[power] || 30, pirate = POWERS[power].pirate;
+    const n = Math.max(2, Math.min(7, Math.round(str / 40) + 1));
+    const heavy = str > 260 ? ['npcBattlecruiser', 'npcCarrier', 'talonDreadnought'] : str > 170 ? ['npcHeavyCruiser', 'npcCarrier'] : str > 110 ? ['npcHeavyCruiser'] : [];
+    const line = pirate ? ['raider', 'corvette', 'raider', 'destroyer'] : ['frigate', 'destroyer', 'corvette', 'frigate', 'destroyer'];
     const list = [];
-    for (let i = 0; i < n; i++) list.push(i === 0 && str > 150 ? 'talonDreadnought' : i % 2 ? 'corvette' : 'destroyer');
+    if (!pirate && heavy.length) list.push(heavy[(Math.random() * heavy.length) | 0]);
+    while (list.length < n) list.push(line[list.length % line.length]);
     return list;
   }
   spawn(f) {

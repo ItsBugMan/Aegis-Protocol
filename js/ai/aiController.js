@@ -26,6 +26,35 @@ export class AIController {
   }
   setState(s) { this.state = s; this.stateT = 0; }
 
+  /** Steer toward a point at a given throttle; returns the distance. */
+  steerTo(point, thrust) {
+    const s = this.ship, c = this.cmd;
+    _to.subVectors(point, s.pos); const d = _to.length();
+    c.yaw = clamp(-wrapAngle(Math.atan2(-_to.x, -_to.z) - s.physics.yaw) * 2.2, -1, 1);
+    c.thrust = thrust; c.lift = clamp(_to.y / 150, -1, 1);
+    c.fire = c.broadside = c.launch = false; c.target = null;
+    c.aimPoint.copy(s.pos).addScaledVector(s.fwd, 1000); c.aimDir.copy(s.fwd);
+    return d;
+  }
+  /** Ambient traffic: fly a waypoint list; onArrive decides what happens at each stop. */
+  travel(dt) {
+    const wp = this.waypoints[this.wpIndex || 0];
+    if (!wp) return this.cmd;
+    const d = this.steerTo(wp, 1);
+    const cr = this.ship.cruise, off = Math.abs(this.cmd.yaw) / 2.2;   // heading error (rad)
+    if (d > 5000 && cr.state === 'off' && off < 0.25 && this.ship.physics.speed > 20) cr.toggle(this.combat);   // long legs on the cruise drive
+    else if (cr.engaged && (d < 2200 + cr.speed * 1.5 || off > 0.6)) cr.drop('arrive');
+    if (d < (this.arriveRadius || 600)) { this.wpIndex = (this.wpIndex || 0) + 1; if (this.onArrive) this.onArrive(this); }
+    return this.cmd;
+  }
+  /** Fighters with nothing to shoot circle their carrier. */
+  orbitHome(dt) {
+    const h = this.home; this.orbitA = (this.orbitA ?? Math.random() * 6) + dt * 0.5;
+    const r = h.boundR + 180;
+    _away.set(Math.cos(this.orbitA) * r, 40 + Math.sin(this.orbitA * 2) * 30, Math.sin(this.orbitA) * r).add(h.pos);
+    this.steerTo(_away, 0.8);
+    return this.cmd;
+  }
   /** Escort formation flight on the leader's quarter. */
   formation(dt) {
     const s = this.ship, c = this.cmd, L = this.leader;
@@ -60,13 +89,25 @@ export class AIController {
     if (this.leader) {              // hired wingman: fight under orders, otherwise hold formation
       tgt = this.leader.alive ? this.escort.pickTarget(this) : null;
       if (!tgt || s.pos.distanceTo(this.leader.pos) > 4500) return this.formation(dt);
-    } else tgt = this.combat.nearestHostile(s);
+    } else if (this.home && this.home.alive) {   // carrier fighters: carrier's target, else nearby threats, else circle home
+      const L = this.home.lockTarget;
+      tgt = L && L.alive && this.combat.hostile(L, s) && L.pos.distanceTo(this.home.pos) < 5000 ? L : this.combat.nearestHostile(this.home, 3500);
+      if (!tgt) return this.orbitHome(dt);
+    } else {
+      tgt = this.combat.nearestHostile(s);
+      if (tgt && this.leash && tgt.pos.distanceTo(s.pos) > this.leash) tgt = null;
+    }
     c.target = tgt; c.fire = c.broadside = c.launch = false;
+    if (!tgt && this.waypoints) return this.travel(dt);
     if (!tgt) { c.thrust = 0.2; c.yaw = 0; c.lift = 0; c.aimPoint.copy(s.pos).addScaledVector(s.fwd, 1000); c.aimDir.copy(s.fwd); return c; }
 
     _to.subVectors(tgt.pos, s.pos);
     const dist = _to.length() || 1;
-    if (p.style === 'civilian') return this.flee(dt, tgt, dist);
+    if (p.style === 'civilian') return dist > 3000 && this.waypoints ? this.travel(dt) : this.flee(dt, tgt, dist);
+    if (p.launches && s.modules.slots.length) {   // carriers keep their squadrons in the air
+      this.launchT = (this.launchT ?? 3) - dt;
+      if (this.launchT <= 0 && dist < 3200) { this.launchT = 14; const i = s.modules.slots.findIndex((x) => x.id === 'launchFighters'); if (i >= 0) s.modules.activate(i); }
+    }
     const minShield = s.shields.minFrac();
 
     // ---- state transitions

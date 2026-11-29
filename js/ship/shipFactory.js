@@ -484,5 +484,208 @@ export function buildFreighter(mats, faction) {
   };
 }
 
-const BUILDERS = { freighter: buildFreighter, dreadnought: buildDreadnought, destroyer: buildDestroyer, corvette: buildCorvette, artillery: buildArtillery, tactical: buildTactical };
+/* ===================== Milestone 8: additional hulls ===================== */
+const ret = (root, extra, nozzles, nz, lights, faction, prowZ) => ({
+  root, primary: [], broadside: [], launchers: [], ...extra,
+  engineSprites: addEngineSprites(root, nozzles, nz + 2.5),
+  lights: addLights(root, lights, faction.lights),
+  nozzleLocal: nozzles.map(([x, y]) => new THREE.Vector3(x, y, nz + 3.5)),
+  prowLocal: new THREE.Vector3(0, 0, prowZ),
+});
+
+/** Frigate (~85): fast escort, twin turrets, swept wings. */
+export function buildFrigate(mats, faction) {
+  const root = new THREE.Group(); root.name = 'Frigate';
+  const { P, put } = kit();
+  put('hull', frustum(1.5, 9, 46, 0.55), 0, 0, -18);
+  put('hull', B(18, 10, 34), 0, 0, 20);
+  put('hull', B(8, 4, 40), 0, 7, 4);
+  put('armor', B(10, 4, 8), 0, 11, 16); put('window', SB(8.4, 0.7, 0.3), 0, 11.6, 11.9);
+  for (const sd of [-1, 1]) {
+    put('hull', B(18, 1.4, 12), sd * 15, -1, 22, 0, sd * 0.45);
+    put('accent', SB(18.2, 1.5, 2), sd * 15.6, -1, 17.5, 0, sd * 0.45);
+    put('hull', CYL(2.6, 2.6, 20, 10), sd * 11, -1, 30, Math.PI / 2);
+    pipes(put, sd * 9.1, -3, 6, 34, 0.4, 1);
+    put('accent', SB(0.3, 1, 24), sd * 6.2, 1.5, -14);
+  }
+  antennaArray(put, 0, 13, 20, 3, 4);
+  const nozzles = [[-5, 1, 3.4], [5, 1, 3.4], [-11, -1, 2.4], [11, -1, 2.4]];
+  addNozzles(put, nozzles, 39.5);
+  greebles(put, 30, (pt, k, g, w, h, d) => pt(k, g, rx(-3, 3), 9 + h / 2, rx(-14, 22)));
+  finalize(root, P, mats);
+  const primary = [];
+  mountTurret(root, primary, makeTurret(mats, 2.8, 2, 9), 0, 9, -10, 0, 2.2);
+  mountTurret(root, primary, makeTurret(mats, 2.8, 2, 9), 0, -4.5, 6, 0, 2.2, true);
+  return ret(root, { primary, launchers: [launcher(root, -6, 5, 26, 0.5), launcher(root, 6, 5, 26, 0.5)] }, nozzles, 39.5,
+    [[-23, -1, 24, 4], [23, -1, 24, 4], [0, 16, 20, 4]], faction, -42);
+}
+
+/** Heavy cruiser (~140): layered armour, three turrets, small broadside batteries. */
+export function buildHeavyCruiser(mats, faction) {
+  const root = new THREE.Group(); root.name = 'HeavyCruiser';
+  const { P, put } = kit();
+  put('hull', B(20, 13, 86), 0, 0, 2);
+  put('hull', frustum(2.5, 10, 34, 0.65), 0, 0, -58);
+  put('hull', B(14, 6, 64), 0, 9.5, 2);
+  put('hull', B(10, 6, 26), 0, 15.5, 16);
+  put('hull', B(7, 12, 9), 0, 24, 22); put('armor', B(15, 4, 8), 0, 31, 21); put('window', SB(13.4, 0.9, 0.3), 0, 31.4, 16.9);
+  put('hull', B(12, 8, 70), 0, -10, 4);
+  put('hull', B(26, 17, 14), 0, 0, 52);
+  for (const sd of [-1, 1]) {
+    put('hull', B(7, 7, 46), sd * 13.5, 0, 4);
+    put('accent', SB(7.2, 1, 46.2), sd * 13.5, 3.2, 4);
+    for (const z of [-30, -14, 2]) put('armor', SB(1.4, 9, 12), sd * 10.8, -1, z, 0, 0, sd * 0.15);
+    radiators(put, sd * 13.6, 3, 52, 4, sd, 7, 10);
+    pipes(put, sd * 10.2, -6, -36, 40, 0.5, 2, 1.3);
+  }
+  dome(put, 0, 33.2, 23, 1.6); antennaArray(put, 0, 34, 25, 4, 6);
+  const nozzles = [[-7, 3, 3.2], [0, 3, 3.2], [7, 3, 3.2], [-7, -4, 3.2], [7, -4, 3.2]];
+  addNozzles(put, nozzles, 61.5);
+  greebles(put, 55, (pt, k, g, w, h, d) => pt(k, g, rx(-6, 6), 12.5 + h / 2, rx(-28, 32)));
+  finalize(root, P, mats);
+  const primary = [], broadside = [];
+  mountTurret(root, primary, makeTurret(mats, 3.4, 2, 12), 0, 12.5, -24, 0, 2.4);
+  mountTurret(root, primary, makeTurret(mats, 3.4, 2, 12), 0, 18.5, -6, 0, 2.4);
+  mountTurret(root, primary, makeTurret(mats, 3.4, 2, 12), 0, -14, -20, 0, 2.3, true);
+  for (const sd of [-1, 1]) for (const z of [-8, 12]) mountTurret(root, broadside, makeTurret(mats, 2.2, 2, 7), sd * 13.5, 3.5, z, -sd * Math.PI / 2, 1.35, false, sd);
+  return ret(root, { primary, broadside, launchers: [launcher(root, -5, 12.5, 30, 0.5), launcher(root, 5, 12.5, 30, 0.5)] }, nozzles, 61.5,
+    [[-17, 2, -20, 5], [17, 2, -20, 5], [0, 40, 25, 5], [0, 9, 58, 5]], faction, -76);
+}
+
+/** Battlecruiser (~200): long and fast, four big turrets in line, six engines. */
+export function buildBattlecruiser(mats, faction) {
+  const root = new THREE.Group(); root.name = 'Battlecruiser';
+  const { P, put } = kit();
+  put('hull', frustum(2, 12, 80, 0.55), 0, 0, -70);
+  put('hull', B(24, 13, 90), 0, 0, 15);
+  put('hull', B(14, 6, 120), 0, 9.5, -5);
+  put('hull', B(9, 14, 12), 0, 22, 30); put('armor', B(18, 4.5, 9), 0, 30.5, 29); put('window', SB(16.4, 0.9, 0.3), 0, 31, 24.4);
+  put('hull', B(30, 22, 30), 0, 0, 74);
+  put('armor', B(3, 18, 50), 0, -15, 30); put('armor', B(3, 14, 30), 0, 22, 70);
+  for (const sd of [-1, 1]) {
+    put('hull', CYL(5, 5, 60, 12), sd * 18, -3, 50, Math.PI / 2);
+    put('accent', CYL(5.1, 5.1, 3, 12), sd * 18, -3, 22, Math.PI / 2);
+    put('accent', SB(0.4, 1.4, 70), sd * 12.1, 3, -10);
+    pipes(put, sd * 12.2, -5, -40, 55, 0.55, 2, 1.5);
+    radiators(put, sd * 15.6, 6, 74, 5, sd, 9, 14);
+    put('hull', B(10, 1.4, 22), sd * 16, -1, -30, 0, sd * 0.25);
+  }
+  dome(put, 0, 33, 30, 2); antennaArray(put, 0, 34, 33, 5, 8);
+  const nozzles = [[-8, 5, 4], [0, 5, 4], [8, 5, 4], [-8, -5, 4], [0, -5, 4], [8, -5, 4], [-18, -3, 4.2], [18, -3, 4.2]];
+  addNozzles(put, nozzles, 92.5);
+  greebles(put, 80, (pt, k, g, w, h, d) => pt(k, g, rx(-6, 6), 12.5 + h / 2, rx(-60, 55)));
+  finalize(root, P, mats);
+  const primary = [];
+  for (const [z, y] of [[-52, 12.5], [-34, 15.5], [0, 12.5], [55, 11]]) mountTurret(root, primary, makeTurret(mats, 4.2, 3, 16), 0, y, z, z > 40 ? Math.PI : 0, 2.4);
+  mountTurret(root, primary, makeTurret(mats, 3.6, 2, 12), 0, -19, -30, 0, 2.3, true);
+  return ret(root, { primary, launchers: [launcher(root, -9, 6.5, 40, 0.3), launcher(root, 9, 6.5, 40, 0.3)] }, nozzles, 92.5,
+    [[-21, 0, -30, 6], [21, 0, -30, 6], [0, 42, 33, 6], [0, 11, 88, 6]], faction, -112);
+}
+
+/** Carrier (~190): wide flight deck, offset island, lit hangar mouths, fighter bays. */
+export function buildCarrier(mats, faction) {
+  const root = new THREE.Group(); root.name = 'Carrier';
+  const { P, put } = kit();
+  put('hull', B(44, 6, 160), 0, 6, 0);                    // flight deck
+  put('hull', frustum(4, 16, 40, 0.6), 0, -2, -96);
+  put('hull', B(30, 16, 150), 0, -6, 6);                   // hangar hull
+  put('accent', SB(1.2, 0.2, 150), -8, 9.1, 0); put('accent', SB(1.2, 0.2, 150), 8, 9.1, 0);
+  for (let z = -70; z <= 70; z += 14) put('window', SB(0.8, 0.15, 3), 0, 9.1, z);   // runway lights
+  put('hull', B(10, 22, 30), 19, 20, 20); put('armor', B(14, 5, 12), 19, 33, 18); put('window', SB(12.4, 0.9, 0.3), 19, 33.5, 11.9);
+  antennaArray(put, 19, 36, 24, 4, 8); dome(put, 19, 31, 30, 2.2);
+  put('dark', SB(34, 10, 1), 0, -4, -69.5); put('glow', SB(32, 1, 0.5), 0, -8.5, -69.8);   // bow hangar mouth
+  for (const sd of [-1, 1]) {
+    put('dark', SB(1, 8, 26), sd * 15.1, -5, -20); put('window', SB(1.1, 0.6, 24), sd * 15.2, -1, -20);
+    pipes(put, sd * 15.2, -11, -60, 70, 0.6, 2, 1.6);
+    put('hull', CYL(6, 6, 40, 12), sd * 20, -10, 62, Math.PI / 2);
+    radiators(put, sd * 22.5, -4, 30, 4, sd, 8, 12);
+  }
+  put('hull', B(34, 20, 16), 0, -4, 80);
+  const nozzles = [[-9, -1, 4], [0, -1, 4], [9, -1, 4], [-20, -10, 4.4], [20, -10, 4.4]];
+  addNozzles(put, nozzles, 90.5);
+  greebles(put, 50, (pt, k, g, w, h, d) => pt(k, g, rx(-20, 20), 9 + h / 2, rx(-75, 75)));
+  finalize(root, P, mats);
+  const primary = [];
+  mountTurret(root, primary, makeTurret(mats, 2.6, 2, 8), 19, 35.5, 26, 0, 2.6);
+  mountTurret(root, primary, makeTurret(mats, 2.6, 2, 8), -18, 9, 60, Math.PI, 2.4);
+  mountTurret(root, primary, makeTurret(mats, 2.6, 2, 8), 0, -14, -40, 0, 2.4, true);
+  const bays = [[-10, -4, -72], [10, -4, -72], [-16, -5, -20], [16, -5, -20]].map(([x, y, z]) => launcher(root, x, y, z, 0));
+  return ret(root, { primary, launchers: bays, bays }, nozzles, 90.5,
+    [[-23, 9, -70, 6], [23, 9, -70, 6], [19, 44, 24, 6], [0, 8, 86, 6]], faction, -118);
+}
+
+/** Fighter (~18): carrier-launched dart. */
+export function buildFighter(mats, faction) {
+  const root = new THREE.Group(); root.name = 'Fighter';
+  const { P, put } = kit();
+  put('hull', frustum(0.3, 2.2, 12, 0.6), 0, 0, -4);
+  put('hull', B(4.4, 2.6, 7), 0, 0, 5);
+  put('window', SB(1.6, 0.6, 2.6), 0, 1.5, -1.5);
+  for (const sd of [-1, 1]) { put('hull', SB(6, 0.4, 4), sd * 4.5, -0.3, 5, 0, sd * 0.5); put('accent', SB(0.4, 2, 3), sd * 7, 0.6, 6.2); put('gun', CYL(0.25, 0.25, 4, 6), sd * 2.4, -0.4, -2, Math.PI / 2); }
+  const nozzles = [[0, 0, 1.2]];
+  addNozzles(put, nozzles, 8.6);
+  finalize(root, P, mats);
+  const primary = [];
+  mountTurret(root, primary, makeTurret(mats, 0.9, 2, 3), 0, 1.3, -3, 0, 0.5);
+  return ret(root, { primary }, nozzles, 8.6, [[-7, 0.5, 6, 1.6], [7, 0.5, 6, 1.6]], faction, -10);
+}
+
+/** Pirate raider (~75): asymmetric, spiked, bolted-together look. */
+export function buildRaider(mats, faction) {
+  const root = new THREE.Group(); root.name = 'Raider';
+  const { P, put } = kit();
+  put('hull', frustum(1, 7, 36, 0.55), 0, 0, -16);
+  put('hull', B(13, 9, 26), 0, 0, 14);
+  put('armor', B(7, 6, 16), 6, 6, 4, 0, 0, 0.2);                // lopsided armour lump
+  put('hull', CYL(3.2, 3.2, 26, 8), -11, -2, 14, Math.PI / 2);   // single outrigger
+  put('armor', SB(14, 0.8, 4), -5, -2, 10);
+  put('window', SB(4.4, 0.6, 0.3), 2, 4.9, -3.8); put('armor', B(5, 3, 6), 2, 4.6, -1);
+  for (const [x, y, z, rz] of [[6, 10, 6, -0.3], [9, 8, 12, -0.6], [-3, 7, 16, 0.3], [-12, 2, 2, 0.9], [4, -7, 8, 2.8]]) {
+    put('accent', CYL(0.1, 0.9, 9, 5), x, y, z, 0, 0, rz);         // spikes
+  }
+  for (const z of [-22, -12, -2]) put('gun', SB(15, 0.5, 1), 0, -4.5, z);   // bolted bracing
+  const nozzles = [[-3, 0, 3.4], [4, 1, 2.6], [-11, -2, 2.6]];
+  addNozzles(put, nozzles, 27.5);
+  greebles(put, 22, (pt, k, g, w, h, d) => pt(k, g, rx(-5, 5), 4.5 + h / 2, rx(4, 26)));
+  finalize(root, P, mats);
+  const primary = [];
+  mountTurret(root, primary, makeTurret(mats, 2.4, 2, 7), 0, 3.4, -14, 0, 2.0);
+  mountTurret(root, primary, makeTurret(mats, 2.2, 1, 9), -11, 1.2, 4, 0.3, 2.2);
+  return ret(root, { primary, launchers: [launcher(root, 6, 3, 10, 0.4)] }, nozzles, 27.5, [[-14, -2, 2, 4], [9, 2, 4, 4], [0, 9, 14, 4]], faction, -34);
+}
+
+/** Hauler (~95): civilian container ship. */
+export function buildHauler(mats, faction) {
+  const root = new THREE.Group(); root.name = 'Hauler';
+  const { P, put } = kit();
+  put('hull', SB(4, 4, 76), 0, 0, 0);
+  put('hull', B(14, 11, 14), 0, 1, -42); put('window', SB(11, 0.8, 0.3), 0, 4.5, -49.2);
+  for (let i = 0; i < 5; i++) for (const [x, y] of [[-5, 4], [5, 4], [-5, -4], [5, -4]]) if (R() > 0.2) put(['accent', 'armor', 'hull'][(R() * 3) | 0], B(8.5, 6.5, 11), x, y, -27 + i * 12);
+  put('hull', B(16, 12, 14), 0, 0, 44);
+  const nozzles = [[-4, 2, 3], [4, 2, 3], [-4, -3, 3], [4, -3, 3]];
+  addNozzles(put, nozzles, 53.5);
+  finalize(root, P, mats);
+  return ret(root, {}, nozzles, 53.5, [[-9, 4, -42, 4], [9, 4, -42, 4], [0, 8, 44, 4]], faction, -50);
+}
+
+/** Mining barge (~75): boxy hull, drill boom, ore hoppers. */
+export function buildMiner(mats, faction) {
+  const root = new THREE.Group(); root.name = 'Miner';
+  const { P, put } = kit();
+  put('hull', B(20, 12, 46), 0, 0, 6);
+  put('armor', B(14, 6, 16), 0, 9, 18); put('window', SB(12, 0.8, 0.3), 0, 10, 9.9);
+  put('gun', B(4, 4, 30), 0, -2, -30);                               // drill boom
+  put('accent', CYL(0.3, 4, 8, 8), 0, -2, -48, -Math.PI / 2);         // drill head
+  put('accent', SB(20.2, 1.4, 4), 0, 3, -14);
+  for (const sd of [-1, 1]) { put('armor', B(8, 9, 20), sd * 14, -2, 10); put('dark', SB(6, 0.5, 18), sd * 14, 2.6, 10); radiators(put, sd * 10.2, 7, 28, 3, sd, 6, 8); }
+  const nozzles = [[-5, 0, 3], [5, 0, 3]];
+  addNozzles(put, nozzles, 31.5);
+  greebles(put, 25, (pt, k, g, w, h, d) => pt(k, g, rx(-8, 8), 6 + h / 2, rx(-14, 26)));
+  finalize(root, P, mats);
+  return ret(root, {}, nozzles, 31.5, [[-18, 3, 10, 4], [18, 3, 10, 4], [0, 13, 18, 4]], faction, -52);
+}
+
+const BUILDERS = { freighter: buildFreighter, dreadnought: buildDreadnought, destroyer: buildDestroyer, corvette: buildCorvette, artillery: buildArtillery, tactical: buildTactical,
+  frigate: buildFrigate, heavyCruiser: buildHeavyCruiser, battlecruiser: buildBattlecruiser, carrier: buildCarrier,
+  fighter: buildFighter, raider: buildRaider, hauler: buildHauler, miner: buildMiner };
 export function buildShipModel(modelId, mats, faction) { return BUILDERS[modelId](mats, faction); }

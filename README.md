@@ -13,7 +13,7 @@ ES modules don't load from `file://`, so serve the folder over HTTP:
 - **Desktop**: `python3 -m http.server` in this folder, then open `http://localhost:8000`.
 
 URL options: `?god` (invulnerable test ship), `?ship=artilleryCruiser` (or `dreadnought`, `aegisDestroyer`,
-`tacticalCruiser`, `aegisCorvette`) to preselect a class, `?mode=survival` to preselect Wave Survival.
+`tacticalCruiser`, `aegisCorvette`, `aegisFrigate`, `heavyCruiser`, `battlecruiser`, `carrier`) to preselect a class, `?mode=survival` to preselect Wave Survival.
 Open-world progress (credits, sector, ship, respawn point) is saved in the browser's localStorage.
 
 `archive/milestone-1.html` is the original single-file prototype (flight + power routing only),
@@ -80,6 +80,23 @@ locked target. Ships, shots and missiles collide with asteroids and structures; 
 | Artillery Cruiser | Long-range glass cannon | Siege Mode (toggle) | Scan Pulse | Emergency Warp | Emergency Repair |
 | Tactical Cruiser | Support / electronic warfare | Repair Beam | Shield Drain Tether | Sensor Disruption | Shield Recharge |
 | Corvette | Recon / flanker | Cloaking Field | Afterburner | Torpedo Run | Emergency Warp |
+| Frigate | Cheap fast escort | Afterburner | Flak Screen | Scan Pulse | Emergency Repair |
+| Heavy Cruiser | Turreted line ship with broadsides | Shield Bulwark | Broadside Overdrive | Flak Screen | Emergency Repair |
+| Battlecruiser | Fast capital, torpedo striker | Afterburner | Torpedo Run | Shield Bulwark | Emergency Repair |
+| Carrier | Fighter squadrons and fleet support | Launch Fighters | Repair Beam | Flak Screen | Shield Recharge |
+
+New hulls are bought in the drydock hangar and can be hired as wingmen. **Launch Fighters** puts a
+4-fighter squadron in the air (up to 8). The fighters attack your locked target or the nearest threat
+and circle the carrier when there is nothing to shoot.
+
+### Other ships
+
+- **Fighters, pirate raiders.** NPC-only hulls. Pirates now field their own raider hull.
+- **Faction fleets.** These scale with a power's strength. Strong powers bring heavy cruisers,
+  battlecruisers and carriers that launch their own fighters.
+- **Ambient traffic.** Civilian haulers run between gates and stations, mining barges work the
+  asteroid belts, and the system owner's patrols sweep between landmarks using the cruise drive.
+  Traffic is capped at a few ships to stay light on phones.
 
 Modules are data in `js/config/modules.js` and drive a shared status-effect system
 (speed, damage dealt/taken, cloak, anchor, marked, jammed, repair over time).
@@ -156,7 +173,7 @@ js/combat/            combat manager (hits, collisions, deaths), missiles, wave 
 js/campaign/          mission tracker (objectives, scripted assaults, gate routing)
 js/galaxy/            star systems & lanes, sector generation, politics simulation, contracts, live battles
 tools/                build_galaxy.py (catalogue → star data)
-js/world/             sector loader, planets, stations & jump gates, collision world, encounter director
+js/world/             sector loader, planets, stations & jump gates, collision world, encounter director, ambient traffic
 js/ui/                HUD, sector map, drydock
 ```
 
@@ -169,3 +186,4 @@ js/ui/                HUD, sector map, drydock
 5. ✅ Stations: drydock (repair, hulls, loadouts), AI wingmen, 7-mission campaign
 7. ✅ Living galaxy: 505 real star systems, 11 powers with diplomacy and wars, live battles, factions & mercenary contracts
 6. ✅ Visual overhaul: PBR materials, bloom, shadows, detailed models, new weapons and effects, environment collisions, auto-fire, quality presets
+8. ✅ More ships: frigate, heavy cruiser, battlecruiser, carrier (with fighter squadrons), raider, hauler, mining barge; ambient traffic and patrols

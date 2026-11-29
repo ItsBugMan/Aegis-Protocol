@@ -18,6 +18,7 @@ import { Contracts } from './galaxy/contracts.js';
 import { BattleManager } from './galaxy/battles.js';
 import { POWERS, POWER_IDS, isPirate } from './config/powers.js';
 import { SectorWorld } from './world/sectorWorld.js';
+import { TrafficDirector } from './world/traffic.js';
 import { EncounterDirector } from './world/encounters.js';
 import { CombatManager } from './combat/combat.js';
 import { WaveDirector } from './combat/waveDirector.js';
@@ -159,6 +160,8 @@ G.encounters = new EncounterDirector({
   onResolved: (kind, ok) => G.campaign.event('encounter', { kind, ok, sector: world.def.id }),
   sides: (def) => encounterSides(def),
 });
+combat.spawner = spawnShip;
+G.traffic = new TrafficDirector({ combat, world, spawnShip, warpOut, fx, owner: () => politics.owner(world.def.id) });
 G.wingmen = new WingmanManager({ save, combat, spawnShip, warpOut, getPlayer: () => G.player, getLock: () => G.lock, hud });
 G.campaign = new Campaign(save, {
   persist: () => persist(),
@@ -370,6 +373,7 @@ function loadSector(id, at = null) {
   clearShips();
   if (!world.def || world.def.id !== id) world.load(id);
   G.encounters.reset(world.def);
+  G.traffic.reset();
   G.nav = null;
   placePlayer(at);
   if (G.mode === 'open') { G.wingmen.spawnAll(); if (G.route) followRoute(); autoTrack(); battles.check(world.def.id); }
@@ -696,6 +700,7 @@ function step(dt) {
     else if (player.alive) {
       G.encounters.update(dt);
       G.wingmen.update();
+      G.traffic.update(dt);
       G.campaign.update(dt, { sector: world.def.id, player, spawnShip });
       battles.update(dt);
       galaxyTick(dt);

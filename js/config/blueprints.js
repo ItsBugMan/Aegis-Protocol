@@ -100,6 +100,57 @@ export const BLUEPRINTS = {
     ai: { style: 'raider', engageRange: 1900, prefRange: 1000, attackAngle: 0, inaccuracy: 0.016, ocChance: 0.15, retreatShield: 0.1, retreatTime: 5 },
   },
 
+
+  /* ---- Milestone 8 playable hulls ---- */
+  aegisFrigate: {
+    id: 'aegisFrigate', model: 'frigate', className: 'Frigate', short: 'FRIGATE', playable: true,
+    role: 'Fast escort and picket',
+    desc: 'Quicker than a destroyer and tougher than a corvette. Twin plasma turrets above and below, light missiles, good all-rounder.',
+    card: { hull: 2, shields: 2, speed: 4, firepower: 3, range: 3 },
+    massTons: 90000, length: 85, flight: { ...DESTROYER_FLIGHT, maxSpeed: 98, accel: 15, yawMax: 0.42, yawResponse: 1.3, throttleSpool: 1.0 }, camDist: 210, camHeight: 18, cruiseSpeed: 1650,
+    hullHP: 1800, shields: { max: { fore: 750, stbd: 550, aft: 450, port: 550 }, regen: 40, delay: 3.5 },
+    weapons: { primary: 'plasmaCannon', launcher: 'missileSalvo', pointDefense: 'pdBolt', railScale: 0.5 },
+    modules: ['afterburner', 'flakScreen', 'scanPulse', 'emergencyRepair'],
+    hitSpheres: [[-32, 0, 7], [-10, 1, 10], [14, 0, 13], [32, 0, 12]], bubble: { scale: [34, 20, 52], offset: [0, 2, -2] }, bounty: 0,
+    ai: { style: 'skirmisher', engageRange: 2000, prefRange: 900, attackAngle: 0.45, inaccuracy: 0.014, ocChance: 0.12, retreatShield: 0.15, retreatTime: 5 },
+  },
+  heavyCruiser: {
+    id: 'heavyCruiser', model: 'heavyCruiser', className: 'Heavy Cruiser', short: 'HVY CRUISER', playable: true,
+    role: 'Line combatant',
+    desc: 'Three heavy turrets plus small broadside batteries and missiles. A dreadnought in miniature: slower to kill than it looks.',
+    card: { hull: 4, shields: 4, speed: 2, firepower: 4, range: 3 },
+    massTons: 280000, length: 140, flight: { ...DREAD_FLIGHT, maxSpeed: 64, accel: 7.5, yawMax: 0.24, yawResponse: 0.75, throttleSpool: 0.6 }, camDist: 290, camHeight: 30, cruiseSpeed: 1300,
+    hullHP: 3200, shields: { max: { fore: 1250, stbd: 950, aft: 750, port: 950 }, regen: 50, delay: 4 },
+    weapons: { primary: 'plasmaCannon', broadside: 'broadsidePlasma', launcher: 'missileSalvo', pointDefense: 'pdBolt', railScale: 0.85 },
+    modules: ['shieldBulwark', 'broadsideOverdrive', 'flakScreen', 'emergencyRepair'],
+    hitSpheres: [[-62, 0, 10], [-32, 0, 15], [0, 3, 18], [32, 2, 18], [52, 0, 16]], bubble: { scale: [42, 34, 88], offset: [0, 6, -4] }, bounty: 0,
+    ai: { style: 'brawler', engageRange: 2200, prefRange: 1000, attackAngle: 1.1, inaccuracy: 0.012, ocChance: 0.08, retreatShield: 0.1, retreatTime: 6 },
+  },
+  battlecruiser: {
+    id: 'battlecruiser', model: 'battlecruiser', className: 'Battlecruiser', short: 'BATTLECRUISER', playable: true,
+    role: 'Fast capital striker',
+    desc: 'Dreadnought-class guns on a racing hull: five heavy plasma blaster turrets and heavy torpedoes, but thinner armour than a dreadnought.',
+    card: { hull: 4, shields: 4, speed: 3, firepower: 5, range: 4 },
+    massTons: 380000, length: 200, flight: { ...DREAD_FLIGHT, maxSpeed: 78, accel: 8, yawMax: 0.2, yawResponse: 0.6, throttleSpool: 0.55 }, camDist: 360, camHeight: 36, cruiseSpeed: 1450,
+    hullHP: 3600, shields: { max: { fore: 1350, stbd: 1000, aft: 800, port: 1000 }, regen: 50, delay: 4 },
+    weapons: { primary: 'plasmaBlaster', launcher: 'heavyTorpedo', pointDefense: 'pdBolt', railScale: 1 },
+    modules: ['afterburner', 'torpedoRun', 'shieldBulwark', 'emergencyRepair'],
+    hitSpheres: [[-95, 0, 10], [-60, 0, 15], [-20, 2, 18], [20, 3, 19], [55, 0, 20], [80, 0, 17]], bubble: { scale: [44, 36, 124], offset: [0, 6, -8] }, bounty: 0,
+    ai: { style: 'brawler', engageRange: 2500, prefRange: 1300, attackAngle: 0.6, inaccuracy: 0.01, ocChance: 0.1, retreatShield: 0.1, retreatTime: 6 },
+  },
+  carrier: {
+    id: 'carrier', model: 'carrier', className: 'Carrier', short: 'CARRIER', playable: true,
+    role: 'Fighter carrier and fleet support',
+    desc: 'Lightly gunned but launches fighter squadrons that hunt your targets. Keep your distance, keep the hangars cycling, repair your wing.',
+    card: { hull: 4, shields: 4, speed: 1, firepower: 3, range: 4 },
+    massTons: 420000, length: 190, flight: { ...DREAD_FLIGHT, maxSpeed: 52, accel: 5, yawMax: 0.16 }, camDist: 360, camHeight: 40, cruiseSpeed: 1150,
+    hullHP: 3800, shields: { max: { fore: 1400, stbd: 1100, aft: 900, port: 1100 }, regen: 55, delay: 4 },
+    weapons: { primary: 'pulseLaser', pointDefense: 'pdBolt', railScale: 0.6 },
+    modules: ['launchFighters', 'repairBeam', 'flakScreen', 'shieldRecharge'],
+    hitSpheres: [[-85, 0, 14], [-45, 0, 20], [0, 2, 22], [45, 2, 22], [78, 0, 18], [20, 22, 9]], bubble: { scale: [52, 34, 118], offset: [0, 4, -4] }, bounty: 0,
+    ai: { style: 'brawler', engageRange: 2800, prefRange: 1800, attackAngle: 1.2, inaccuracy: 0.012, ocChance: 0.05, retreatShield: 0.2, retreatTime: 6, launches: true },
+  },
+
   /* ======================= CIVILIAN ======================= */
   freighter: {
     id: 'freighter', model: 'freighter', className: 'Bulk Freighter', short: 'FREIGHTER',
@@ -113,7 +164,75 @@ export const BLUEPRINTS = {
     ai: { style: 'civilian', engageRange: 0, prefRange: 0, attackAngle: 0, inaccuracy: 0, ocChance: 0, retreatShield: 1, retreatTime: 999 },
   },
 
-  /* ======================= HOSTILE (Red Talon) ======================= */
+
+  hauler: {
+    id: 'hauler', model: 'hauler', className: 'Hauler', short: 'HAULER',
+    massTons: 160000, length: 100, flight: { ...DESTROYER_FLIGHT, maxSpeed: 48, accel: 5, yawMax: 0.18, yawResponse: 0.6, throttleSpool: 0.5 },
+    hullHP: 900, shields: { max: { fore: 250, stbd: 250, aft: 250, port: 250 }, regen: 15, delay: 5 }, weapons: { railScale: 0 },
+    hitSpheres: [[-40, 0, 9], [-12, 0, 10], [16, 0, 10], [42, 0, 10]], bubble: { scale: [22, 18, 60], offset: [0, 0, 0] }, bounty: 0,
+    ai: { style: 'civilian', engageRange: 0, prefRange: 0, attackAngle: 0, inaccuracy: 0, ocChance: 0, retreatShield: 1, retreatTime: 999 },
+  },
+  miner: {
+    id: 'miner', model: 'miner', className: 'Mining Barge', short: 'MINER',
+    massTons: 120000, length: 80, flight: { ...DESTROYER_FLIGHT, maxSpeed: 40, accel: 4, yawMax: 0.2, yawResponse: 0.6, throttleSpool: 0.5 },
+    hullHP: 1100, shields: { max: { fore: 300, stbd: 300, aft: 300, port: 300 }, regen: 15, delay: 5 }, weapons: { railScale: 0 },
+    hitSpheres: [[-36, -2, 6], [-8, 0, 12], [16, 0, 14]], bubble: { scale: [30, 18, 50], offset: [0, 0, -6] }, bounty: 0,
+    ai: { style: 'civilian', engageRange: 0, prefRange: 0, attackAngle: 0, inaccuracy: 0, ocChance: 0, retreatShield: 1, retreatTime: 999 },
+  },
+
+  /* ======================= NPC WARSHIPS (any faction) ======================= */
+
+  frigate: {
+    id: 'frigate', model: 'frigate', className: 'Frigate', short: 'FRIGATE',
+    massTons: 90000, length: 85, flight: { ...DESTROYER_FLIGHT, maxSpeed: 95, accel: 14, yawMax: 0.4, yawResponse: 1.2 },
+    hullHP: 850, shields: { max: { fore: 420, stbd: 300, aft: 240, port: 300 }, regen: 28, delay: 4 },
+    weapons: { primary: 'plasmaCannon', launcher: 'missileSalvo', railScale: 0.3 },
+    hitSpheres: [[-32, 0, 7], [-10, 1, 10], [14, 0, 13], [32, 0, 12]], bubble: { scale: [34, 20, 52], offset: [0, 2, -2] }, bounty: 450,
+    ai: { style: 'skirmisher', engageRange: 1900, prefRange: 900, attackAngle: 0.45, inaccuracy: 0.016, ocChance: 0.12, retreatShield: 0.15, retreatTime: 5 },
+  },
+  npcHeavyCruiser: {
+    id: 'npcHeavyCruiser', model: 'heavyCruiser', className: 'Heavy Cruiser', short: 'HVY CRUISER',
+    massTons: 280000, length: 140, flight: { ...DREAD_FLIGHT, maxSpeed: 62, accel: 7, yawMax: 0.23, yawResponse: 0.7 },
+    hullHP: 2200, shields: { max: { fore: 900, stbd: 650, aft: 500, port: 650 }, regen: 40, delay: 4 },
+    weapons: { primary: 'plasmaCannon', broadside: 'broadsidePlasma', launcher: 'missileSalvo', railScale: 0.5 },
+    hitSpheres: [[-62, 0, 10], [-32, 0, 15], [0, 3, 18], [32, 2, 18], [52, 0, 16]], bubble: { scale: [42, 34, 88], offset: [0, 6, -4] }, bounty: 1000,
+    ai: { style: 'brawler', engageRange: 2200, prefRange: 1000, attackAngle: 1.1, inaccuracy: 0.013, ocChance: 0.08, retreatShield: 0.1, retreatTime: 6 },
+  },
+  npcBattlecruiser: {
+    id: 'npcBattlecruiser', model: 'battlecruiser', className: 'Battlecruiser', short: 'BATTLECRUISER',
+    massTons: 380000, length: 200, flight: { ...DREAD_FLIGHT, maxSpeed: 74, accel: 7.5, yawMax: 0.19, yawResponse: 0.55 },
+    hullHP: 2700, shields: { max: { fore: 1000, stbd: 750, aft: 600, port: 750 }, regen: 40, delay: 4 },
+    weapons: { primary: 'plasmaBlaster', launcher: 'heavyTorpedo', railScale: 0.6 },
+    hitSpheres: [[-95, 0, 10], [-60, 0, 15], [-20, 2, 18], [20, 3, 19], [55, 0, 20], [80, 0, 17]], bubble: { scale: [44, 36, 124], offset: [0, 6, -8] }, bounty: 1600,
+    ai: { style: 'brawler', engageRange: 2500, prefRange: 1300, attackAngle: 0.6, inaccuracy: 0.012, ocChance: 0.1, retreatShield: 0.1, retreatTime: 6 },
+  },
+  npcCarrier: {
+    id: 'npcCarrier', model: 'carrier', className: 'Carrier', short: 'CARRIER',
+    massTons: 420000, length: 190, flight: { ...DREAD_FLIGHT, maxSpeed: 50, accel: 5, yawMax: 0.15 },
+    hullHP: 2800, shields: { max: { fore: 1000, stbd: 800, aft: 650, port: 800 }, regen: 40, delay: 4 },
+    weapons: { primary: 'pulseLaser', railScale: 0.4 },
+    modules: ['launchFighters'],
+    hitSpheres: [[-85, 0, 14], [-45, 0, 20], [0, 2, 22], [45, 2, 22], [78, 0, 18], [20, 22, 9]], bubble: { scale: [52, 34, 118], offset: [0, 4, -4] }, bounty: 1800,
+    ai: { style: 'brawler', engageRange: 2800, prefRange: 1900, attackAngle: 1.2, inaccuracy: 0.014, ocChance: 0.05, retreatShield: 0.2, retreatTime: 6, launches: true },
+  },
+  fighter: {
+    id: 'fighter', model: 'fighter', className: 'Fighter', short: 'FIGHTER',
+    massTons: 2000, length: 20, flight: { ...CORVETTE_FLIGHT, maxSpeed: 165, accel: 45, yawMax: 1.1, yawResponse: 3.2, throttleSpool: 3, lateralDrag: 0.9, liftMax: 60, liftAccel: 30 },
+    hullHP: 110, shields: { max: { fore: 60, stbd: 40, aft: 30, port: 40 }, regen: 10, delay: 4 },
+    weapons: { primary: 'burstPlasma', railScale: 0 },
+    hitSpheres: [[-4, 0, 4], [5, 0, 5]], bubble: { scale: [9, 4, 12], offset: [0, 0, 0] }, bounty: 60,
+    ai: { style: 'raider', engageRange: 2600, prefRange: 700, attackAngle: 0, inaccuracy: 0.02, ocChance: 0, retreatShield: 0, retreatTime: 3 },
+  },
+  raider: {
+    id: 'raider', model: 'raider', className: 'Raider', short: 'RAIDER',
+    massTons: 60000, length: 75, flight: { ...CORVETTE_FLIGHT, maxSpeed: 105, accel: 18, yawMax: 0.5 },
+    hullHP: 650, shields: { max: { fore: 260, stbd: 200, aft: 160, port: 200 }, regen: 22, delay: 4 },
+    weapons: { primary: 'autocannon', launcher: 'missileSalvo', railScale: 0.25 },
+    hitSpheres: [[-26, 0, 6], [-4, 1, 9], [16, 0, 11]], bubble: { scale: [30, 16, 46], offset: [0, 1, -2] }, bounty: 350,
+    ai: { style: 'raider', engageRange: 1900, prefRange: 950, attackAngle: 0, inaccuracy: 0.018, ocChance: 0.15, retreatShield: 0.1, retreatTime: 5 },
+  },
+
+  /* ---- Red Talon ---- */
   talonDreadnought: {
     id: 'talonDreadnought', model: 'dreadnought', className: 'Talon Dreadnought', short: 'DREADNOUGHT',
     massTons: 480000, length: 180, flight: DREAD_FLIGHT,

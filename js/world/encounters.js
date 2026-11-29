@@ -20,7 +20,7 @@ const TYPES = {
       const dz = D.danger;
       e.freighter = D.spawn('freighter', 'civil', 0, e.pos, rr(0, 6), { name: pick(FREIGHTER_NAMES), warp: false });
       e.hostiles = [];
-      for (let i = 0; i < 1 + dz; i++) e.hostiles.push(D.spawnAround('corvette', D.sides.pirate, 1, e.pos, rr(700, 1100)));
+      for (let i = 0; i < 1 + dz; i++) e.hostiles.push(D.spawnAround(Math.random() < 0.5 ? 'raider' : 'corvette', D.sides.pirate, 1, e.pos, rr(700, 1100)));
       if (dz >= 2) e.hostiles.push(D.spawnAround('destroyer', D.sides.pirate, 1, e.pos, rr(900, 1300)));
       e.friends = [e.freighter];
       D.say(`DISTRESS · ${e.freighter.name} UNDER ATTACK`);
@@ -47,10 +47,11 @@ const TYPES = {
     activate(e, D) {
       const dz = D.danger;
       e.friends = [];
-      const allies = dz >= 3 ? ['aegisDestroyer', 'tacticalCruiser', 'aegisCorvette'] : ['aegisDestroyer', 'aegisCorvette'];
+      const allies = dz >= 3 ? ['heavyCruiser', 'aegisFrigate', 'aegisCorvette'] : ['aegisFrigate', 'aegisDestroyer'];
       allies.forEach((id, i) => e.friends.push(D.spawnAround(id, D.sides.friend, 0, e.pos, rr(300, 600), { name: `${D.sides.friendShort}-${10 + D.serial()}`, warp: false })));
       e.hostiles = [];
-      const foes = ['destroyer', 'corvette', 'corvette'].concat(dz >= 2 ? ['corvette'] : [], dz >= 3 ? ['destroyer'] : []);
+      const pir = D.sides.foe === D.sides.pirate;
+      const foes = (pir ? ['raider', 'corvette', 'raider'] : ['frigate', 'destroyer', 'corvette']).concat(dz >= 2 ? [pir ? 'raider' : 'frigate'] : [], dz >= 3 ? [pir ? 'destroyer' : 'npcHeavyCruiser'] : []);
       for (const id of foes) e.hostiles.push(D.spawnAround(id, D.sides.foe, 1, e.pos, rr(900, 1400), { warp: false }));
       D.say(`${D.sides.friendShort} PATROL ENGAGED · ${D.sides.foeShort} ATTACKING`);
     },
@@ -81,7 +82,7 @@ const TYPES = {
   bounty: {
     name: 'Bounty Target', icon: '$', activateRange: 6000,
     activate(e, D) {
-      const id = D.danger >= 2 ? 'talonDreadnought' : 'destroyer';
+      const id = D.danger >= 2 ? (Math.random() < 0.5 ? 'talonDreadnought' : 'npcBattlecruiser') : 'raider';
       e.target = D.spawn(id, D.sides.pirate, 1, e.pos, rr(0, 6), { name: e.bountyName, elite: true, warp: false });
       e.hostiles = [e.target];
       for (let i = 0; i < 1 + D.danger; i++) e.hostiles.push(D.spawnAround('corvette', D.sides.pirate, 1, e.pos, rr(400, 700), { warp: false }));

@@ -185,6 +185,26 @@ export const MODULES = {
       ship.shields.restore(0.5);
     },
   },
+  launchFighters: {
+    name: 'Launch Fighters', short: 'FIGHTERS', cd: 35,
+    desc: 'Launch a squadron of 4 fighters that attack your target or nearby enemies (up to 8 airborne).',
+    activate(ship, ctx) {
+      const alive = (ship.fighters || []).filter((f) => f.alive);
+      if (alive.length >= 8) return 'SQUADRONS FULL';
+      const bays = ship.model.bays || ship.model.launchers;
+      if (!bays || !bays.length || !ctx.combat.spawner) return 'NO HANGAR BAYS';
+      ship.fighters = alive;
+      const tag = ship.name.split('-')[0];
+      for (let i = 0; i < 4; i++) {
+        bays[i % bays.length].getWorldPosition(_v);
+        const f = ctx.combat.spawner('fighter', ship.factionId, null, _v.clone(), ship.physics.yaw,
+          { warp: false, side: ship.side, name: `${tag}-SQN-${(ship.sqn = (ship.sqn || 0) + 1)}` });
+        f.ai.home = ship; f.physics.vel.copy(ship.vel).addScaledVector(ship.fwd, 80);
+        ship.fighters.push(f);
+        ctx.fx.burst(_v, 6, 40, 0.4, 6, 14, 0.6, 0.85, 1, ship.vel, 2);
+      }
+    },
+  },
   cloak: {
     name: 'Cloaking Field', short: 'CLOAK', cd: 30, dur: 8, effect: 'cloak',
     desc: 'Invisible to enemies for 8s; their missiles lose lock. Firing breaks the cloak.',

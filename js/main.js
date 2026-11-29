@@ -732,12 +732,13 @@ function openWorldFlight(dt, cmd) {
   if (G.autoCruiseT > 0) { G.autoCruiseT -= dt; if (G.autoCruiseT <= 0 && cr.state === 'off' && G.nav) cr.toggle(combat); }
   if (G.nav) G.nav = resolveNav(G.nav);
   if (cr.state === 'on' || cr.state === 'spool') {
-    cr.climb = cmd.lift * 250;
+    cr.climb = cmd.lift * Math.max(250, cr.speed * 0.5);            // climb authority scales with supercruise speed
     if (G.nav && Math.abs(cmd.yaw) < 0.15) {
       _d.subVectors(G.nav.pos, p.pos);
       const err = wrapAngle(Math.atan2(-_d.x, -_d.z) - p.physics.yaw);
       cmd.yaw = clamp(-err * 2.5, -1, 1);
-      cr.climb = clamp(_d.y * 0.6, -350, 350);
+      const hd = Math.hypot(_d.x, _d.z) || 1, lim = Math.max(350, cr.speed * 0.9);
+      cr.climb = clamp((_d.y / hd) * cr.speed + _d.y * 0.6, -lim, lim);   // aim the flight path at the target in 3D
       G.autopilot = true;
     }
     cr.target = G.nav ? G.nav.pos : null;

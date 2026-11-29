@@ -189,6 +189,28 @@ What happens when you land:
 Station boards offer **Strike** contracts against enemy colonies. Climb high and press **RETURN TO ORBIT**
 to leave.
 
+### Entry and ascent
+
+Descending is flown in real time on a realistic corridor. It runs from the entry interface at about 120 km
+down to about 11 km. Entries last about 6–7 minutes; Mars-like worlds take longest.
+
+1. **High-altitude glide.** Orbital speed bleeds off slowly.
+2. **Peak heating, 70–45 km.** A plasma sheath and a luminous wake form around the hull, hot debris sheds
+   off, the screen shimmers with heat, and comms black out.
+3. **Transonic slowdown.** Heavy buffeting ends in a sonic boom.
+4. **Cloud break.** You drop below the cloud deck and take control.
+
+Along the way:
+
+- The sky goes from black space with a thin glowing limb over the curved horizon to full daylight as you
+  descend. Stars fade out as you descend.
+- A telemetry panel shows the phase, altitude, speed and Mach, hull temperature, g-load and time remaining.
+- Steer left and right to shift the landing zone.
+- **[H] toggles 4× time warp.**
+
+Airless worlds use a powered descent with the engines firing retrograde instead of a plasma sheath.
+Returning to orbit is a 5-minute powered ascent: a climb, a gravity turn and orbital insertion.
+
 ## Open world
 
 Four sectors linked by jump gates: **Kepler's Reach** (home), **Halcyon Yards**, **Cinder Belt** and **Tempest Deep**,

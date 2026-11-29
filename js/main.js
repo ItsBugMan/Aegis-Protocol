@@ -861,6 +861,7 @@ function step(dt) {
   saveT += dt; if (saveT > 15 && G.mode === 'open' && state === 'play') { saveT = 0; persist(); }
 }
 
+const ZERO_V = new THREE.Vector3();
 const entryEl = (() => { const d = document.createElement('div'); d.id = 'entryHud'; document.getElementById('hud').appendChild(d); return d; })();
 function updateEntryHud() {
   const E = G.entry, T = G.entryT;
@@ -880,7 +881,7 @@ function frame() {
   const player = G.player;
   document.body.classList.toggle('cruising', player.cruise.engaged);
   cloakMaterial().uniforms.uTime.value = G.time;
-  world.update(dt, camera, player.vel, player.physics.cruising);
+  world.update(dt, camera, G.entry ? ZERO_V : player.vel, G.entry ? false : player.physics.cruising);
   fx.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   fx.update(dt);
   vfx.update(dt, camera, renderer);

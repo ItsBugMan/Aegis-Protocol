@@ -411,7 +411,7 @@ body.portrait #joyHint { left: calc(140px * var(--s) + var(--sa-l)); bottom: cal
 .news.k-war { color: #ff9a9a } .news.k-battle { color: #ffc7a0 } .news.k-peace, .news.k-treaty { color: #a8ffd0 } .news.k-trade { color: #ffe39a } .news.k-expand { color: #9fb3c4 }
 
 /* ---- atmospheric entry / ascent telemetry ---- */
-#entryHud { display: none; position: absolute; left: 50%; top: calc(84px * var(--s, 1)); transform: translateX(-50%); min-width: calc(330px * var(--s, 1));
+#entryHud { display: none; position: absolute; right: calc(12px * var(--s, 1)); top: calc(56px * var(--s, 1)); min-width: calc(330px * var(--s, 1));
   padding: calc(8px * var(--s, 1)) calc(14px * var(--s, 1)); background: rgba(6, 12, 20, .62); border: 1px solid rgba(255, 170, 90, .45); border-radius: 6px;
   font: calc(12px * var(--s, 1)) / 1.5 'Share Tech Mono', monospace; color: #ffe2c4; letter-spacing: .06em; pointer-events: none; text-shadow: 0 0 6px rgba(255, 120, 40, .5); }
 #entryHud b { display: block; text-align: center; color: #ffb070; font-size: 1.15em; letter-spacing: .14em; }

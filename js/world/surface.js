@@ -127,5 +127,5 @@ export class SurfaceDirector {
     return `${this.planet.name.toUpperCase()} · SURFACE`;
   }
   /** Floating-origin shift. */
-  rebase(T) { T.point(this.center); }
+  rebase(T) { if (this.center) T.point(this.center); }
 }

@@ -19,7 +19,7 @@ export const HANDCRAFTED = {
     sun: { dir: [0.55, 0.32, -0.77], color: 0xfff0d8, glow: 0xfff1d0, halo: 0xff9a50, intensity: 3.3, fill: 0x5a78c0 },
     planets: [
       { name: 'Kepler-IV', type: 'gas', palette: 'amber', radius: 9000, pos: [-26000, -5000, -42000], rings: true, atmo: [1, 0.72, 0.45] },
-      { name: 'Vashti', type: 'rock', palette: 'grey', radius: 1500, pos: [9000, 3200, -24000] },
+      { name: 'Vashti', type: 'rock', palette: 'grey', radius: 1500, pos: [9000, 3200, -24000], atmo: [0.6, 0.75, 0.95], settled: true },
     ],
     fields: [
       { name: 'Kepler Belt', center: [2600, -150, -4200], radius: 2200, count: 450, flat: 700 },

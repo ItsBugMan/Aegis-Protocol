@@ -74,7 +74,7 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 function gameDir(dx, dy, dz) { const x = dx, z = -dy, y = dz * 0.25; const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; }
 
 const SOL_PLANETS = [
-  { name: 'Earth', type: 'rock', palette: 'grey', radius: 2600, pos: [21000, -2500, -26000], atmo: [0.45, 0.7, 1] },
+  { name: 'Earth', type: 'terran', palette: 'terran', radius: 2600, pos: [21000, -2500, -26000], atmo: [0.45, 0.7, 1] },
   { name: 'Mars', type: 'rock', palette: 'dark', radius: 1500, pos: [-30000, -2000, 9000], atmo: [1, 0.5, 0.3] },
   { name: 'Jupiter', type: 'gas', palette: 'amber', radius: 16000, pos: [-26000, -6000, -48000], atmo: [1, 0.72, 0.45] },
   { name: 'Saturn', type: 'gas', palette: 'amber', radius: 13000, pos: [42000, -5000, 30000], rings: true, atmo: [1, 0.85, 0.6] },
@@ -82,20 +82,47 @@ const SOL_PLANETS = [
 ];
 function planetDefs(sys, R) {
   if (sys.starId === 'sol') return SOL_PLANETS.map((p) => ({ ...p, known: true }));
-  const out = [];
+  const out = [], used = new Set();
   const known = sys.planets.slice(0, 5);
   const list = known.length ? known.map(([l, type, mass]) => ({ name: `${sys.name} ${l}`, type, mass, known: true }))
     : Array.from({ length: 1 + ((R() * 3) | 0) }, (_, i) => ({ name: `${sys.name} ${ROMAN[i]} (uncharted)`, type: ['rock', 'gas', 'ice', 'lava'][(R() * 4) | 0], mass: null, known: false }));
   list.forEach((p, i) => {
+    while (used.has(p.name)) p.name += "'";   // catalogue duplicates across binary components
+    used.add(p.name);
     let radius, palette, rings = false, atmo = null;
     if (p.type === 'gas') { radius = Math.min(16000, 6000 + (p.mass || R() * 3) * 2200); palette = R() < 0.5 ? 'amber' : 'storm'; rings = R() < 0.45; atmo = palette === 'storm' ? [0.9, 0.55, 1] : [1, 0.72, 0.45]; }
     else if (p.type === 'ice') { radius = 1800 + R() * 5000; palette = R() < 0.5 ? 'ice' : 'pale'; atmo = [0.55, 0.8, 1]; rings = radius > 5000 && R() < 0.4; }
     else if (p.type === 'lava') { radius = 1400 + R() * 3500; palette = 'lava'; atmo = [1, 0.35, 0.15]; }
     else { radius = 900 + R() * 2200; palette = R() < 0.5 ? 'grey' : 'dark'; }
     const a = R() * Math.PI * 2, d = 26000 + i * 9000 + radius * 1.6;
-    out.push({ name: p.name, type: p.type, palette, radius: Math.round(radius), pos: [Math.round(Math.cos(a) * d), Math.round(-3000 - R() * 4000), Math.round(Math.sin(a) * d)], rings, atmo, known: p.known });
+    const pos = [Math.round(Math.cos(a) * d), Math.round(-3000 - R() * 4000), Math.round(Math.sin(a) * d)];
+    // surface traits use their own stream so the system layout above stays stable
+    const S = mulberry32(hashStr(p.name) ^ 0x51f7);
+    let type = p.type;
+    if (type === 'rock' && radius > 1700 && S() < 0.3) { type = 'terran'; palette = 'terran'; atmo = [0.45, 0.7, 1]; }
+    else if (type === 'rock' && S() < 0.35) atmo = S() < 0.5 ? [0.95, 0.7, 0.5] : [0.6, 0.75, 0.95];
+    out.push({ name: p.name, type, palette, radius: Math.round(radius), pos, rings, atmo, known: p.known });
   });
   return out;
+}
+
+/** Can ships descend to this planet's surface? Gas giants and big ice giants have no surface to fight over. */
+export const landable = (p) => p.type === 'rock' || p.type === 'terran' || p.type === 'lava' || (p.type === 'ice' && p.radius <= 4500);
+const COLONY_SUFFIX = ['Landing', 'Colony', 'Haven', 'Point', 'Reach', 'Hold', 'Station', 'Settlement'];
+/**
+ * Who has settled a planet, given the system owner. Deterministic per planet, so contracts and the map agree
+ * with what you find on the ground. Returns { faction, name, size 1-3, pirate } or null.
+ */
+export function colonyFor(p, sysId, owner) {
+  if (!landable(p)) return null;
+  const R = mulberry32(hashStr(p.name) ^ 0xc01d);
+  const pirate = owner && POWERS[owner].pirate, cap = owner && sectorOfStar(POWERS[owner].capital) === sysId;
+  if (p.name === 'Earth' || p.name === 'Mars') return { faction: owner || 'civil', name: p.name === 'Earth' ? 'Earth' : 'Mars Colonies', size: 3, pirate: false };
+  const roll = R(), size = cap ? 3 : 1 + ((R() * 2.2) | 0);
+  const chance = cap || p.settled ? 1 : !owner ? 0.15 : pirate ? 0.35 : p.type === 'terran' ? 0.85 : p.type === 'lava' ? 0.3 : 0.5;
+  if (roll > chance) return null;
+  const name = pirate ? `${p.name.replace(/ \(uncharted\)/, '')} Den` : `${p.name.replace(/ \(uncharted\)/, '')} ${COLONY_SUFFIX[(R() * COLONY_SUFFIX.length) | 0]}`;
+  return { faction: owner || 'civil', name, size: pirate ? 1 : size, pirate: !!pirate };
 }
 
 function generate(sys) {
@@ -138,6 +165,7 @@ for (const sys of SYSTEMS) {
 export function refreshSector(def, politics) {
   const sys = SYS[def.id], owner = politics.owner(def.id);
   def.owner = owner;
+  for (const p of def.planets) { p.landable = landable(p); p.colony = colonyFor(p, def.id, owner); }
   const front = politics.frontAt(def.id), pirate = owner && POWERS[owner].pirate;
   def.danger = pirate ? 3 : front ? 3 : !owner ? 2 : politics.isBorder(def.id) ? 2 : 1;
   def.encounters = {

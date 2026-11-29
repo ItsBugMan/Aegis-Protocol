@@ -145,7 +145,8 @@ export class HUD {
       if (cls !== m.cls) { m.d.className = cls; m.cls = cls; }
       if (!m.shown) { m.d.style.display = 'block'; m.shown = true; }
       m.d.style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px)`;
-      if (this.timer <= 0) {
+      if (this.timer <= 0 || m.name !== it.name) {
+        m.name = it.name;
         m.txt.textContent = on ? `${it.name} ${(cam.position.distanceTo(it.pos) * mpu / 1000).toFixed(1)}km` : '';
         if (it.ship) m.hp.style.transform = `scaleX(${it.ship.hullFrac.toFixed(3)})`;
       }
@@ -212,7 +213,7 @@ export class HUD {
     else { oc.textContent = power.focus ? `ROUTE ${power.focus.toUpperCase()} AGAIN → OVERCHARGE` : 'ROUTE TWICE → OVERCHARGE'; oc.classList.remove('on'); }
     const mpu = GAME.metersPerUnit, ph = player.physics;
     this.el.spd.textContent = `${Math.round(ph.speed * mpu)} m/s${ph.burning ? ' BURN' : ''}`;
-    this.el.thr.textContent = `${Math.round(ph.throttle * 100)}% · ${Math.round(ph.pos.y * mpu)} m`;
+    this.el.thr.textContent = `${Math.round(ph.throttle * 100)}% · ${Math.round((G.agl ?? ph.pos.y) * mpu)} m${G.agl !== null && G.agl !== undefined ? " AGL" : ""}`;
     this.el.heatTxt.textContent = weapons.overheated ? 'OVERHEAT' : power.oc === 'wep' ? 'RAILGUN' : `${Math.round(weapons.heat)}%`;
     this.el.heatBar.classList.toggle('hot', weapons.overheated);
     this.el.brdTxt.textContent = weapons.brdReload > 0 ? `${weapons.brdReload.toFixed(1)}s` : 'READY';

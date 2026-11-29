@@ -260,6 +260,23 @@ export const BLUEPRINTS = {
     hitSpheres: CORVETTE_HIT, bubble: CORVETTE_BUBBLE, bounty: 250,
     ai: { style: 'raider', engageRange: 1800, prefRange: 1000, attackAngle: 0, inaccuracy: 0.018, ocChance: 0.15, retreatShield: 0.1, retreatTime: 5 },
   },
+  /* ======================= GROUND EMPLACEMENTS (static) ======================= */
+  groundBattery: {
+    id: 'groundBattery', model: 'battery', className: 'Defense Battery', short: 'BATTERY', static: true,
+    massTons: 5e6, length: 48, flight: { ...CORVETTE_FLIGHT, maxSpeed: 1 },
+    hullHP: 1500, shields: { max: { fore: 420, stbd: 420, aft: 420, port: 420 }, regen: 18, delay: 5 },
+    weapons: { primary: 'plasmaCannon', pointDefense: 'pdBolt', railScale: 0 },
+    hitSpheres: [[0, 10, 22], [0, 22, 10]], bubble: { scale: [56, 40, 56], offset: [0, 12, 0] }, bounty: 320,
+    ai: { style: 'turret', engageRange: 3000, prefRange: 0, attackAngle: 0, inaccuracy: 0.016, ocChance: 0, retreatShield: 0, retreatTime: 1 },
+  },
+  missileBattery: {
+    id: 'missileBattery', model: 'missileBattery', className: 'Missile Battery', short: 'SAM SITE', static: true,
+    massTons: 5e6, length: 44, flight: { ...CORVETTE_FLIGHT, maxSpeed: 1 },
+    hullHP: 1150, shields: { max: { fore: 340, stbd: 340, aft: 340, port: 340 }, regen: 16, delay: 5 },
+    weapons: { primary: 'heavyAutocannon', launcher: 'missileSalvo', pointDefense: 'pdBolt', railScale: 0 },
+    hitSpheres: [[0, 10, 20], [4, 22, 10]], bubble: { scale: [50, 40, 50], offset: [0, 12, 0] }, bounty: 280,
+    ai: { style: 'turret', engageRange: 3000, prefRange: 0, attackAngle: 0, inaccuracy: 0.02, ocChance: 0, retreatShield: 0, retreatTime: 1 },
+  },
 };
 
 export const PLAYABLE = Object.values(BLUEPRINTS).filter((b) => b.playable).map((b) => b.id);

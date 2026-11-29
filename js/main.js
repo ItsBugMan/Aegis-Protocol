@@ -19,6 +19,8 @@ import { BattleManager } from './galaxy/battles.js';
 import { POWERS, POWER_IDS, isPirate } from './config/powers.js';
 import { SectorWorld } from './world/sectorWorld.js';
 import { TrafficDirector } from './world/traffic.js';
+import { SurfaceDirector } from './world/surface.js';
+import { SURF } from './world/terrain.js';
 import { EncounterDirector } from './world/encounters.js';
 import { CombatManager } from './combat/combat.js';
 import { WaveDirector } from './combat/waveDirector.js';
@@ -65,7 +67,7 @@ const G = {
   player: null, combat, director: null, encounters: null, renderer, input, fx, vfx, hud, rig, world, autofire: false, hitFx: 0,
   mode: 'open', modeText: '', credits: save.credits, score: 0, kills: 0, frameMs: 16, time: 0,
   lock: null, lockHold: 0, lead: new THREE.Vector3(), assisted: false, incoming: 0,
-  nav: null, autopilot: false, action: null, jumping: null,
+  nav: null, autopilot: false, action: null, jumping: null, surface: null, agl: null,
   cmd: { thrust: 0, yaw: 0, lift: 0, fire: false, broadside: false, launch: false, aimPoint: rig.aimPoint, aimDir: rig.aimDir, target: null },
 };
 const IDLE = { thrust: 0, yaw: 0, lift: 0, fire: false, broadside: false, launch: false, aimPoint: rig.aimPoint, aimDir: rig.aimDir, target: null };
@@ -364,24 +366,64 @@ function placePlayer(at) {
   const pos = new THREE.Vector3(), dir = new THREE.Vector3(0, 0, -1);
   if (at && at.kind === 'gate') { dir.copy(at.normal); pos.copy(at.pos).addScaledVector(dir, 900); }
   else if (at && at.kind === 'station') { dir.set(-at.pos.x, 0, -at.pos.z).normalize(); pos.copy(at.pos).addScaledVector(dir, at.radius + 700); }
+  else if (at && at.kind === 'planet') { dir.set(-at.pos.x, 0, -at.pos.z).normalize(); pos.copy(at.pos).addScaledVector(dir, at.radius * 1.05 + 2600); }
+  else if (at && at.kind === 'surface') { pos.copy(at.pos); dir.set(-Math.sin(at.yaw), 0, -Math.cos(at.yaw)); }
   else pos.fromArray(world.def.spawn);
+  if (world.terrain) pos.y = Math.max(pos.y, world.groundAt(pos.x, pos.z) + p.boundR + 250);
   p.reset(pos, Math.atan2(-dir.x, -dir.z));
   rig.snapTo(p.pos); rig.yaw = p.physics.yaw;
 }
 function loadSector(id, at = null) {
   battles.leave();
   clearShips();
-  if (!world.def || world.def.id !== id) world.load(id);
+  G.surface = null; G.agl = null;
+  if (!world.def || world.def.id !== id || world.surface) world.load(id);
   G.encounters.reset(world.def);
   G.traffic.reset();
   G.nav = null;
   placePlayer(at);
   if (G.mode === 'open') { G.wingmen.spawnAll(); if (G.route) followRoute(); autoTrack(); battles.check(world.def.id); }
 }
+/* ---------------- planet surfaces ---------------- */
+function pirateFor(def) { const o = politics.owner(def.id); return o && isPirate(o) ? o : (SYS[def.id].x > 0 ? 'talon' : 'wolf'); }
+function enterSurface(planet) {
+  battles.leave();
+  clearShips();
+  const colony = planet.colony;
+  const outpost = !colony && Math.random() < 0.4 ? { faction: pirateFor(world.def) } : null;
+  const info = world.loadSurface(planet, { colony, outpost });
+  G.nav = null; G.route = G.route || null;
+  placePlayer({ kind: 'surface', pos: info.entry.pos, yaw: info.entry.yaw });
+  G.player.physics.vel.copy(G.player.fwd).multiplyScalar(G.player.bp.flight.maxSpeed * 0.6);
+  const director = new SurfaceDirector({
+    combat, spawnShip, politics, hud, contracts, battles, getPlayer: () => G.player,
+    reward: (n, msg) => reward(n, msg), sysId: () => world.def.id, pirateFor: () => pirateFor(world.def),
+  });
+  G.surface = { planet, director };
+  director.setup(planet, colony, outpost, info);
+  refreshSides();
+  G.wingmen.spawnAll();
+  const city = world.pois.find((p) => p.kind === 'city');
+  if (city) G.nav = resolveNav({ type: 'poi', id: city.id });
+}
+function leaveSurface() {
+  const planet = G.surface.planet;
+  loadSector(world.def.id);
+  const poi = world.poi('planet:' + planet.name);
+  placePlayer(poi);
+  G.player.physics.vel.copy(G.player.fwd).multiplyScalar(G.player.bp.flight.maxSpeed * 0.5);
+  G.wingmen.despawnAll(true); G.wingmen.spawnAll();
+}
+function startTransit(kind, planet) {
+  G.jumping = { t: 0, kind, planet, swapped: false };
+  G.player.cruise.reset();
+  btn('jumpFx').classList.add('on');
+  rig.shake = 5;
+}
 function navTargets() {
   const out = [];
   if (G.mode === 'open' && G.campaign.target(world)) out.push({ type: 'mission', id: 'mission' });
-  for (const p of world.pois) if (p.kind === 'station' || p.kind === 'gate') out.push({ type: 'poi', id: p.id });
+  for (const p of world.pois) if (p.kind === 'station' || p.kind === 'gate' || p.kind === 'city' || (p.kind === 'planet' && p.landable)) out.push({ type: 'poi', id: p.id });
   for (const e of G.encounters.list) if (e.state !== 'done' && e.kind !== 'ambush') out.push({ type: 'enc', id: e.id });
   return out;
 }
@@ -417,6 +459,14 @@ function startJump(to) {
 }
 function updateJump(dt) {
   const J = G.jumping; J.t += dt;
+  if (J.kind) {   // atmospheric entry / climb back to orbit
+    if (!J.swapped && J.t > 0.5) { J.swapped = true; if (J.kind === 'land') enterSurface(J.planet); else leaveSurface(); persist(); }
+    if (J.t > 1.3) {
+      btn('jumpFx').classList.remove('on'); G.jumping = null;
+      if (J.kind === 'orbit') hud.banner(J.planet.name.toUpperCase(), 'BACK IN ORBIT', 2.5);
+    }
+    return;
+  }
   if (!J.swapped && J.t > 0.5) {
     J.swapped = true;
     world.load(J.to);
@@ -436,6 +486,12 @@ function updateAction(dt, cmd) {
   const p = G.player; G.action = null;
   if (G.mode !== 'open' || !p.alive || p.cruise.engaged) { actWas = cmd.act; return; }
   const slow = p.physics.speed < Math.max(40, p.bp.flight.maxSpeed * 0.6);
+  if (G.surface) {
+    if (G.agl > 900) G.action = { kind: 'orbit', label: `${isTouch ? '' : '[H] '}RETURN TO ORBIT` };
+  } else for (const poi of world.pois) {
+    if (poi.kind !== 'planet' || !poi.landable) continue;
+    if (p.pos.distanceTo(poi.pos) < poi.radius * 1.05 + 3200) { G.action = { kind: 'land', label: `${isTouch ? '' : '[H] '}DESCEND · ${poi.colony ? poi.colony.name.toUpperCase() : poi.name}`, poi }; break; }
+  }
   for (const poi of world.pois) {
     if (poi.kind !== 'station' || !poi.dockable) continue;
     if (p.pos.distanceTo(poi.pos) < poi.radius + 900 && slow) { G.action = { kind: 'dock', label: `${isTouch ? '' : '[H] '}DOCK`, poi }; break; }
@@ -448,7 +504,18 @@ function updateAction(dt, cmd) {
     }
   }
   if (G.action && G.action.kind === 'dock' && cmd.act && !actWas) dock(G.action.poi);
+  if (G.action && G.action.kind === 'land' && cmd.act && !actWas) descend(G.action.poi);
+  if (G.action && G.action.kind === 'orbit' && cmd.act && !actWas) ascend();
   actWas = cmd.act;
+}
+function descend(poi) {
+  if (combat.nearestHostile(G.player, 2500)) { nag('CANNOT DESCEND · HOSTILES NEARBY'); return; }
+  startTransit('land', poi.planet);
+  hud.toast(`ATMOSPHERIC ENTRY · ${poi.name}`, 1.6);
+}
+function ascend() {
+  if (combat.nearestHostile(G.player, 1500)) { nag('CANNOT BREAK ATMOSPHERE · HOSTILES TOO CLOSE'); return; }
+  startTransit('orbit', G.surface.planet);
 }
 let dockedAt = null;
 function dock(poi) {
@@ -636,7 +703,16 @@ function openWorldFlight(dt, cmd) {
       const stop = G.nav.radius + 1200 + p.physics.speed * 0.8;
       if (p.pos.distanceTo(G.nav.pos) < stop) cr.drop('arrived');
     }
-    if (cr.state === 'on' && G.encounters.maybeInterdict(dt)) cr.drop('interdicted');
+    if (cr.state === 'on' && !G.surface && G.encounters.maybeInterdict(dt)) cr.drop('interdicted');
+  }
+  if (G.surface) {
+    const d = Math.hypot(p.pos.x, p.pos.z);
+    if (d > SURF.play) {
+      nag('EDGE OF THE OPERATIONS AREA · TURN BACK OR CLIMB TO ORBIT');
+      p.physics.vel.x -= (p.pos.x / d) * 40 * dt; p.physics.vel.z -= (p.pos.z / d) * 40 * dt;
+    }
+    if (G.agl < p.boundR * 0.8 + 60 && p.physics.vel.y < -4) nag('PULL UP · TERRAIN');
+    return;
   }
   for (const poi of world.pois) {
     if (poi.kind === 'gate' && p.pos.distanceTo(poi.pos) < poi.radius * 0.8) { startJump(poi.to); return; }
@@ -671,6 +747,11 @@ function autoFire(cmd, p) {
   if (w.launcher && w.launchReload <= 0 && d > w.launcher.minRange && d < w.launcher.maxRange) cmd.launch = true;
 }
 
+function keepCameraAboveGround() {
+  if (!world.terrain) return;
+  const c = camera.position, g = world.groundAt(c.x, c.z) + 12;
+  if (c.y < g) { c.y = g; camera.updateMatrixWorld(); }
+}
 function step(dt) {
   G.time += dt;
   const player = G.player;
@@ -687,6 +768,7 @@ function step(dt) {
   if (G.jumping) return;
   player.update(dt, playing ? cmd : IDLE);
   rig.update(dt, input.consumeLook(), player);
+  keepCameraAboveGround();
   updateLock(dt);
   rig.computeAim((s) => combat.hostile(s, player), combat.ships, G.lock, G.lock ? G.lead : null);
   G.assisted = rig.assisted;
@@ -697,7 +779,11 @@ function step(dt) {
     world.collide(combat.ships, combat, dt);
     combat.sweep();
     if (G.mode === 'survival') G.director.update(dt);
-    else if (player.alive) {
+    else if (player.alive && G.surface) {
+      G.surface.director.update(dt);
+      G.wingmen.update();
+      galaxyTick(dt);
+    } else if (player.alive) {
       G.encounters.update(dt);
       G.wingmen.update();
       G.traffic.update(dt);
@@ -708,10 +794,11 @@ function step(dt) {
     updateAction(dt, raw);
   }
   G.incoming = combat.incomingMissiles(player, 2500);
-  G.missionText = G.mode === 'open' ? (contracts.ticker(world.def.id) || G.campaign.text()) : '';
+  G.missionText = G.mode === 'open' ? (G.surface ? G.surface.director.text : contracts.ticker(world.def.id) || G.campaign.text()) : '';
+  G.agl = world.terrain ? player.pos.y - world.groundAt(player.pos.x, player.pos.z) : null;
   G.wingText = G.mode === 'open' ? G.wingmen.statusText() : '';
   const own = politics.owner(world.def.id);
-  G.modeText = G.mode === 'open' ? `${world.def.name.toUpperCase()} · ${own ? POWERS[own].short : 'FREE'} ${'⚠'.repeat(world.def.danger)}` : G.director.statusText;
+  G.modeText = G.mode === 'open' ? (G.surface ? `${G.surface.planet.name.toUpperCase()} · SURFACE` : `${world.def.name.toUpperCase()} · ${own ? POWERS[own].short : 'FREE'} ${'⚠'.repeat(world.def.danger)}`) : G.director.statusText;
   saveT += dt; if (saveT > 15 && G.mode === 'open' && state === 'play') { saveT = 0; persist(); }
 }
 
@@ -732,12 +819,12 @@ function frame() {
   fpsWatch(dt);
   markerList.length = 0;
   for (const poi of world.pois) {
-    if (poi.kind !== 'station' && poi.kind !== 'gate') continue;
+    if (poi.kind !== 'station' && poi.kind !== 'gate' && poi.kind !== 'city') continue;
     const isNav = G.nav && G.nav.id === poi.id;
     markerList.push({ pos: poi.pos, name: poi.name, cls: 'sta', offscreen: isNav, nav: isNav });
   }
   if (G.mode === 'open') {
-    const mt = G.campaign.target(world);
+    const mt = G.surface ? null : G.campaign.target(world);
     if (mt && mt.kind === 'mission') markerList.push({ pos: mt.pos, name: `◆ ${mt.name}`, cls: 'mis', offscreen: true, nav: G.nav && G.nav.id === 'mission' });
   }
   if (G.mode === 'open') { const bm = battles.marker(); if (bm) markerList.push(bm); }
@@ -745,6 +832,7 @@ function frame() {
   for (const s of combat.ships) {
     if (!s.alive || s === player) continue;
     const hostile = combat.hostile(s, player); s.hostileToPlayer = hostile;
+    if (!hostile && s.emplacement) continue;
     if (!hostile && s.side !== 'player' && s.pos.distanceTo(player.pos) > 6000 && !s.battle) continue;
     if (!hostile && s.pos.distanceTo(player.pos) > 6000) continue;
     markerList.push({ pos: s.pos, name: s.elite ? s.name : hostile ? s.bp.short : s.name, cls: hostile ? 'tgt' : s.side === 'player' || (politics.player.f && s.side === politics.player.f) ? 'ally' : 'neu', offscreen: hostile, lock: s === G.lock, ship: s });
@@ -767,7 +855,7 @@ placePlayer(save.dock && save.dock.sector === world.def.id ? world.poi(save.dock
 buildClassPicker();
 window.__aegisBooted = true;
 window.__aegis = G;
-Object.assign(G, { useModule, startRun, setNav, toggleCruise, cycleNav, startJump, dock, drydock, refit, plotRoute, galaxyTick: () => { politicsT = 99; galaxyTick(0); } });
+Object.assign(G, { descend, ascend, enterSurface, leaveSurface, useModule, startRun, setNav, toggleCruise, cycleNav, startJump, dock, drydock, refit, plotRoute, galaxyTick: () => { politicsT = 99; galaxyTick(0); } });
 /** Test hook: advance the simulation without rendering. */
 window.__aegisSim = (seconds, dt = 1 / 30) => { for (let t = 0; t < seconds; t += dt) { step(dt); fx.update(dt); vfx.update(dt, camera, renderer); } };
 const engage = btn('engage');

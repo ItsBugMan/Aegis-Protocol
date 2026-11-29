@@ -96,7 +96,8 @@ export class MapView {
     const label = (txt, x, y, col) => { g.fillStyle = col; g.fillText(txt, x + 9, y); };
     for (const p of world.pois) {
       const x = tx(p.pos), y = ty(p.pos);
-      if (p.kind === 'planet') { g.fillStyle = 'rgba(232,199,154,.25)'; g.beginPath(); g.arc(x, y, Math.max(4, p.radius * k), 0, 7); g.fill(); label(p.name, x + p.radius * k - 6, y, COLORS.planet); }
+      if (p.kind === 'planet') { g.fillStyle = 'rgba(232,199,154,.25)'; g.beginPath(); g.arc(x, y, Math.max(4, p.radius * k), 0, 7); g.fill(); label(p.colony ? `${p.name} ◉ ${p.colony.name}` : p.landable ? `${p.name} ▾` : p.name, x + p.radius * k - 6, y, COLORS.planet); }
+      else if (p.kind === 'city') { g.fillStyle = COLORS.planet; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); label(`◉ ${p.name}`, x + 8, y, COLORS.planet); }
       else if (p.kind === 'field') { g.setLineDash([3, 3]); g.strokeStyle = COLORS.field; g.beginPath(); g.arc(x, y, p.radius * k, 0, 7); g.stroke(); g.setLineDash([]); }
       else if (p.kind === 'station') {
         const col = POWERS[p.faction]?.color || COLORS.station;

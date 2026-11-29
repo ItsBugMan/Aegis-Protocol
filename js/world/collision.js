@@ -3,6 +3,7 @@ import { segSphere } from '../core/utils.js';
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const CELL = 600;
+const GROUND = { c: new THREE.Vector3(), r: 0, kind: 'ground' };
 const key = (x, y, z) => (((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) | 0);
 
 /**
@@ -14,7 +15,7 @@ const key = (x, y, z) => (((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) | 0
  */
 export class CollisionWorld {
   constructor() { this.clear(); }
-  clear() { this.grid = new Map(); this.rocks = []; this.bodies = []; }
+  clear() { this.grid = new Map(); this.rocks = []; this.bodies = []; this.ground = null; }
 
   addRock(pos, r, kind = 'rock') {
     const s = { c: pos, r, kind };
@@ -53,6 +54,10 @@ export class CollisionWorld {
   }
   /** First collider touched by the segment p0→p1 (short segments: projectiles per frame). */
   segment(p0, p1, pad = 0, out = null) {
+    if (this.ground) {          // planet surface heightfield
+      const g = this.ground(p1.x, p1.z);
+      if (p1.y - pad < g) { if (out) out.set(p1.x, g, p1.z); GROUND.c.set(p1.x, g, p1.z); return GROUND; }
+    }
     let hit = null;
     const len = p0.distanceTo(p1);
     _w.addVectors(p0, p1).multiplyScalar(0.5);
@@ -66,7 +71,14 @@ export class CollisionWorld {
   /** Long ray (beams): march in cell-sized steps; returns distance to first hit or Infinity. */
   ray(origin, dir, maxDist) {
     let best = Infinity;
+    if (this.ground) {
+      for (let t = 60; t <= maxDist; t += 60) {
+        const x = origin.x + dir.x * t, z = origin.z + dir.z * t;
+        if (origin.y + dir.y * t < this.ground(x, z)) { best = t; maxDist = t; break; }
+      }
+    }
     const step = CELL * 0.8;
+    const groundT = best; best = Infinity;
     for (let t = 0; t < maxDist + step && best === Infinity; t += step) {
       _w.copy(origin).addScaledVector(dir, Math.min(t, maxDist));
       this.each(_w, step, (s) => {
@@ -77,7 +89,7 @@ export class CollisionWorld {
         return true;
       });
     }
-    return best;
+    return Math.min(best, groundT);
   }
 }
 

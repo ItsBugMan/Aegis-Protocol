@@ -129,6 +129,40 @@ you. Taking work against a power makes it hostile until the job is done. Plot mu
 
 Regenerate the star data with `python3 tools/build_galaxy.py hygdata_v41.csv open_exoplanet_catalogue.txt > js/config/galaxy/stars.js`.
 
+## Planets
+
+Rocky, Earth-like, lava and small ice worlds can be fought over; gas giants and large ice giants cannot.
+Fly close to one and press **DESCEND** (H) to drop through the atmosphere onto a procedurally generated
+surface. The terrain is about 40 km across and depends on the world type:
+
+- **Earth-like:** oceans, beaches, forests and snowcaps.
+- **Dusty:** orange skies and canyons.
+- **Rocky:** cratered highlands.
+- **Lava:** glowing lava seas.
+- **Ice:** frozen sheets.
+- **Airless:** starlit, open to space.
+
+Terrain and buildings are solid for ships and for shots, and AI pilots climb to avoid them.
+
+Who settles a world depends on who owns the system. Capitals and Earth-like worlds are almost always
+colonized. Settled planets show city lights on their night side from orbit, and are marked ◉ on the
+sector map (▾ marks a planet you can land on but nobody lives on). A colony has:
+
+- an instanced skyline, with glass domes on worlds you can't breathe on
+- a spaceport you can dock at
+- defense batteries and missile sites ringing the city
+
+What happens when you land:
+
+| Situation | What happens |
+|---|---|
+| Colony hostile to you | **Strike**: batteries and garrison open fire. Destroy every emplacement for a payout; the owner loses strength. |
+| Friendly or neutral colony | **Defend**: raiders hostile to you both may attack while you're there. Beat them for credits and reputation. |
+| Uncolonized world | Sometimes a pirate outpost is dug in; otherwise it's quiet. |
+
+Station boards offer **Strike** contracts against enemy colonies. Climb high and press **RETURN TO ORBIT**
+to leave.
+
 ## Open world
 
 Four sectors linked by jump gates: **Kepler's Reach** (home), **Halcyon Yards**, **Cinder Belt** and **Tempest Deep**,
@@ -173,7 +207,8 @@ js/combat/            combat manager (hits, collisions, deaths), missiles, wave 
 js/campaign/          mission tracker (objectives, scripted assaults, gate routing)
 js/galaxy/            star systems & lanes, sector generation, politics simulation, contracts, live battles
 tools/                build_galaxy.py (catalogue → star data)
-js/world/             sector loader, planets, stations & jump gates, collision world, encounter director, ambient traffic
+js/world/             sector loader, planets, stations & jump gates, collision world, encounter director, ambient traffic,
+                      planet surfaces (terrain, colonies, ground missions)
 js/ui/                HUD, sector map, drydock
 ```
 
@@ -186,4 +221,5 @@ js/ui/                HUD, sector map, drydock
 5. ✅ Stations: drydock (repair, hulls, loadouts), AI wingmen, 7-mission campaign
 7. ✅ Living galaxy: 505 real star systems, 11 powers with diplomacy and wars, live battles, factions & mercenary contracts
 6. ✅ Visual overhaul: PBR materials, bloom, shadows, detailed models, new weapons and effects, environment collisions, auto-fire, quality presets
+9. ✅ Planetary combat: landable worlds, procedural terrain, colonies with defenses, strike/defend missions
 8. ✅ More ships: frigate, heavy cruiser, battlecruiser, carrier (with fighter squadrons), raider, hauler, mining barge; ambient traffic and patrols

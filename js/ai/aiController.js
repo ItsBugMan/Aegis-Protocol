@@ -42,7 +42,7 @@ export class AIController {
     if (!wp) return this.cmd;
     const d = this.steerTo(wp, 1);
     const cr = this.ship.cruise, off = Math.abs(this.cmd.yaw) / 2.2;   // heading error (rad)
-    if (d > 5000 && cr.state === 'off' && off < 0.25 && this.ship.physics.speed > 20) cr.toggle(this.combat);   // long legs on the cruise drive
+    if (d > 5000 && cr.state === 'off' && off < 0.25 && !(this.combat.world && this.combat.world.terrain) && this.ship.physics.speed > 20) cr.toggle(this.combat);   // long legs on the cruise drive
     else if (cr.engaged && (d < 2200 + cr.speed * 1.5 || off > 0.6)) cr.drop('arrive');
     if (d < (this.arriveRadius || 600)) { this.wpIndex = (this.wpIndex || 0) + 1; if (this.onArrive) this.onArrive(this); }
     return this.cmd;
@@ -83,6 +83,41 @@ export class AIController {
     return c;
   }
   update(dt) {
+    const c = this.think(dt);
+    if (this.combat.world && this.combat.world.terrain && !this.ship.bp.static) this.avoidGround(c);
+    return c;
+  }
+  /** Planet surfaces: look ahead along the flight path and climb before terrain or buildings get close. */
+  avoidGround(c) {
+    const s = this.ship, W = this.combat.world, clear = s.boundR * 0.7 + 140;
+    let g = W.groundAt(s.pos.x, s.pos.z);
+    for (const t of [1.5, 3, 5]) g = Math.max(g, W.groundAt(s.pos.x + s.vel.x * t, s.pos.z + s.vel.z * t) - 30 * t);
+    const agl = s.pos.y - g;
+    if (agl < clear) { c.lift = 1; if (agl < clear * 0.5) c.thrust = Math.min(c.thrust, 0.35); }
+    else if (agl > 3200 && c.lift > 0) c.lift = -0.4;    // don't wander off into the stratosphere
+  }
+  /** Ground emplacement: never moves, slews its guns onto the nearest threat in reach. */
+  turret(dt, tgt, dist) {
+    const s = this.ship, c = this.cmd;
+    c.thrust = 0; c.yaw = 0; c.lift = 0;
+    this.aim(dt, tgt, dist);
+    const inRange = dist < Math.min(this.range, this.p.engageRange);
+    c.fire = inRange; c.launch = inRange && dist > 300 && Math.random() < dt * 0.5;
+    s.lockTarget = inRange ? tgt : null;
+    if (s.power.focus !== 'wep') s.power.route('wep');
+    return c;
+  }
+  aim(dt, tgt, dist) {
+    const s = this.ship, p = this.p, c = this.cmd;
+    this.jitterT -= dt;
+    if (this.jitterT <= 0) { this.jitterT = 0.6; this.jitter.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(dist * p.inaccuracy * s.mods.accuracy); }
+    let t = dist / this.boltSpeed;
+    c.aimPoint.copy(tgt.vel).sub(s.vel).multiplyScalar(t).add(tgt.pos);
+    t = c.aimPoint.distanceTo(s.pos) / this.boltSpeed;
+    c.aimPoint.copy(tgt.vel).sub(s.vel).multiplyScalar(t).add(tgt.pos).add(this.jitter);
+    c.aimDir.subVectors(c.aimPoint, s.pos).normalize();
+  }
+  think(dt) {
     const s = this.ship, p = this.p, c = this.cmd;
     this.stateT += dt; this.retreatCd -= dt;
     let tgt;
@@ -99,10 +134,12 @@ export class AIController {
     }
     c.target = tgt; c.fire = c.broadside = c.launch = false;
     if (!tgt && this.waypoints) return this.travel(dt);
+    if (!tgt && p.style === 'turret') { c.fire = c.launch = false; c.thrust = 0; s.lockTarget = null; return c; }
     if (!tgt) { c.thrust = 0.2; c.yaw = 0; c.lift = 0; c.aimPoint.copy(s.pos).addScaledVector(s.fwd, 1000); c.aimDir.copy(s.fwd); return c; }
 
     _to.subVectors(tgt.pos, s.pos);
     const dist = _to.length() || 1;
+    if (p.style === 'turret') return this.turret(dt, tgt, dist);
     if (p.style === 'civilian') return dist > 3000 && this.waypoints ? this.travel(dt) : this.flee(dt, tgt, dist);
     if (p.launches && s.modules.slots.length) {   // carriers keep their squadrons in the air
       this.launchT = (this.launchT ?? 3) - dt;
@@ -158,13 +195,7 @@ export class AIController {
     c.lift = clamp(((tgt.pos.y + this.alt) - s.pos.y) / 120, -1, 1);
 
     // ---- aim with target lead + per-ship inaccuracy
-    this.jitterT -= dt;
-    if (this.jitterT <= 0) { this.jitterT = 0.6; this.jitter.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(dist * p.inaccuracy * s.mods.accuracy); }
-    let t = dist / this.boltSpeed;
-    c.aimPoint.copy(tgt.vel).sub(s.vel).multiplyScalar(t).add(tgt.pos);
-    t = c.aimPoint.distanceTo(s.pos) / this.boltSpeed;
-    c.aimPoint.copy(tgt.vel).sub(s.vel).multiplyScalar(t).add(tgt.pos).add(this.jitter);
-    c.aimDir.subVectors(c.aimPoint, s.pos).normalize();
+    this.aim(dt, tgt, dist);
 
     const inRange = dist < this.range;
     c.fire = inRange && (this.state !== 'retreat' || dist < this.range * 0.5);

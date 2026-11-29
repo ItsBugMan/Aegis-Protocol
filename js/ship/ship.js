@@ -100,7 +100,8 @@ export class Ship {
     this.power.update(dt);
     this.cruise.update(dt, this.combat);
     if (this.cruise.engaged) cmd = this.cruiseCmd(cmd);
-    this.physics.update(dt, cmd, this.power, this.mods, this.cruise);
+    if (this.bp.static) { this.physics.vel.set(0, 0, 0); this.physics.speed = 0; this.model.root.updateMatrixWorld(true); }   // ground emplacement
+    else this.physics.update(dt, cmd, this.power, this.mods, this.cruise);
     this.updateHitSpheres();
     this.shields.update(dt, this.power.m.shd);
     this.modules.update(dt);

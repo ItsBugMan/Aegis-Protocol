@@ -151,7 +151,7 @@ export function makeTurret(mats, size, barrels, barrelLen) {
 function mountTurret(root, list, t, x, y, z, heading, arc, inverted = false, side = 0) {
   t.group.position.set(x, y, z); t.group.rotation.y = heading;
   if (inverted) t.group.rotation.z = Math.PI;
-  t.arc = arc; t.side = side; t.minPitch = -0.3; t.maxPitch = 0.75;
+  t.arc = arc; t.side = side; t.minPitch = -0.55; t.maxPitch = 0.75;
   root.add(t.group); list.push(t);
 }
 
@@ -685,7 +685,40 @@ export function buildMiner(mats, faction) {
   return ret(root, {}, nozzles, 31.5, [[-18, 3, 10, 4], [18, 3, 10, 4], [0, 13, 18, 4]], faction, -52);
 }
 
-const BUILDERS = { freighter: buildFreighter, dreadnought: buildDreadnought, destroyer: buildDestroyer, corvette: buildCorvette, artillery: buildArtillery, tactical: buildTactical,
+/* ===================== ground emplacements ===================== */
+/** Defense battery (~40): armoured hex bunker with a heavy all-round, high-angle twin turret. */
+export function buildBattery(mats, faction) {
+  const root = new THREE.Group(); root.name = 'Battery';
+  const { P, put } = kit();
+  put('armor', CYL(22, 26, 10, 6), 0, 5, 0);
+  put('hull', CYL(16, 21, 8, 6), 0, 14, 0);
+  put('accent', CYL(16.4, 16.4, 1.2, 6), 0, 17.5, 0);
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; put('armor', SB(6, 12, 3), Math.cos(a) * 22, 6, Math.sin(a) * 22, 0, -a); }
+  put('window', SB(8, 0.8, 0.3), 0, 15, 19.2); put('dark', CYL(26.5, 26.5, 1, 6), 0, 0.5, 0);
+  antennaArray(put, 12, 18, 8, 2, 5);
+  finalize(root, P, mats);
+  const primary = [];
+  mountTurret(root, primary, makeTurret(mats, 5.5, 2, 18), 0, 18, 0, 0, Math.PI);
+  primary[0].minPitch = -0.15; primary[0].maxPitch = 1.35;
+  return ret(root, { primary }, [], 0, [[16, 18, 0, 3], [-16, 18, 0, 3], [0, 26, 10, 3]], faction, -20);
+}
+/** Missile battery (~36): launcher rack on a revolving base plus a flak autocannon. */
+export function buildMissileBattery(mats, faction) {
+  const root = new THREE.Group(); root.name = 'MissileBattery';
+  const { P, put } = kit();
+  put('armor', CYL(18, 22, 9, 8), 0, 4.5, 0);
+  put('hull', B(22, 8, 18), 0, 13, 4);
+  for (const sd of [-1, 1]) { put('hull', B(7, 12, 14), sd * 8, 21, 8, -0.6); for (let k = 0; k < 4; k++) put('dark', CYL(1.2, 1.2, 2, 8), sd * 8 + (k % 2 ? 1.8 : -1.8), 24 + (k > 1 ? 2.5 : -1), 2.5, -0.6 + Math.PI / 2); }
+  put('accent', SB(22.2, 1.4, 1), 0, 16, -5.2); put('window', SB(6, 0.8, 0.3), 0, 14, -5.4);
+  finalize(root, P, mats);
+  const primary = [];
+  mountTurret(root, primary, makeTurret(mats, 3, 2, 8), 0, 17, -9, 0, Math.PI);
+  primary[0].minPitch = -0.15; primary[0].maxPitch = 1.4;
+  const launchers = [launcher(root, -8, 25, 4, 1.0), launcher(root, 8, 25, 4, 1.0)];
+  return ret(root, { primary, launchers }, [], 0, [[14, 14, 0, 3], [-14, 14, 0, 3], [0, 24, 10, 3]], faction, -20);
+}
+
+const BUILDERS = { battery: buildBattery, missileBattery: buildMissileBattery, freighter: buildFreighter, dreadnought: buildDreadnought, destroyer: buildDestroyer, corvette: buildCorvette, artillery: buildArtillery, tactical: buildTactical,
   frigate: buildFrigate, heavyCruiser: buildHeavyCruiser, battlecruiser: buildBattlecruiser, carrier: buildCarrier,
   fighter: buildFighter, raider: buildRaider, hauler: buildHauler, miner: buildMiner };
 export function buildShipModel(modelId, mats, faction) { return BUILDERS[modelId](mats, faction); }

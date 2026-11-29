@@ -5,12 +5,15 @@ import { SECTORS } from '../galaxy/galaxy.js';
 import { buildPlanet } from './planets.js';
 import { STATION_BUILDERS, buildJumpGate, updateGateShaders } from './structures.js';
 import { CollisionWorld } from './collision.js';
+import { Terrain, surfaceProfile, skyTexture, SURF } from './terrain.js';
+import { buildColony } from './colony.js';
 import { Q } from '../core/quality.js';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 
 /** Live sun direction for the current sector (shared by atmosphere shaders). */
 export const SUN_DIR = new THREE.Vector3(0.55, 0.32, -0.77).normalize();
 const _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+const hashName = (s) => { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 
 function makeSkyTexture(sky, R) {
   return canvasTex(2048, 1024, (g, w, h) => {
@@ -169,6 +172,7 @@ export class SectorWorld {
     // sun & lights
     SUN_DIR.fromArray(def.sun.dir).normalize();
     this.sun.color.setHex(def.sun.color); this.sun.intensity = def.sun.intensity; this.sun.position.copy(SUN_DIR).multiplyScalar(1000);
+    this.hemi.color.setHex(0x7a90c8); this.hemi.groundColor.setHex(0x3c3028); this.hemi.intensity = 0.9; this.sunHalo.material.opacity = 0.35;
     this.fill.color.setHex(def.sun.fill); this.fill.intensity = 0.9; this.fill.position.copy(SUN_DIR).multiplyScalar(-1000).setY(-300);
     this.sunCore.material.color.setHex(def.sun.glow).multiplyScalar(4); this.sunHalo.material.color.setHex(def.sun.halo).multiplyScalar(0.8);
     this.pois = []; this.rocks = []; this.fields = []; this.updaters = [];
@@ -178,7 +182,7 @@ export class SectorWorld {
       const { group, body } = buildPlanet(p, R, SUN_DIR);
       content.add(group);
       this.updaters.push((dt) => { body.rotation.y += dt * 0.004; });
-      this.pois.push({ id: 'planet:' + p.name, kind: 'planet', name: p.name.toUpperCase(), pos: group.position, radius: p.radius });
+      this.pois.push({ id: 'planet:' + p.name, kind: 'planet', name: p.name.toUpperCase(), pos: group.position, radius: p.radius, planet: p, landable: !!p.landable, colony: p.colony || null });
     }
     // asteroid fields
     const rockCols = id === 'cinder' ? [0x4a3f38, 0x3a3330, 0x5a4636] : id === 'halcyon' ? [0x8a929a, 0x707880, 0x9aa4ae] : [0x6e655c, 0x5a5550, 0x7a6a58];
@@ -229,6 +233,8 @@ export class SectorWorld {
     return def;
   }
   unload() {
+    if (this.terrain) { this.terrain.dispose(); this.terrain = null; }
+    this.surface = null; this.scene.fog = null; this.stars.visible = true; this.collision.ground = null;
     if (!this.content) return;
     this.scene.remove(this.content);
     const seen = new Set();
@@ -245,6 +251,57 @@ export class SectorWorld {
     if (this.envRT) this.envRT.dispose();
     this.content = null;
   }
+  /* ---------------- planet surfaces ---------------- */
+  /**
+   * Replace the sector with a planet's surface. The sector def stays current (system id, owner).
+   * opts: { colony, outpost: { faction } } — outpost builds a small pirate den on an uncolonized world.
+   * Returns { site, batterySpots[], entry { pos, yaw } }.
+   */
+  loadSurface(p, opts = {}) {
+    this.unload();
+    const def = this.def, seed = hashName(p.name), R = mulberry32(seed ^ 0xabc);
+    const prof = surfaceProfile(p);
+    const content = new THREE.Group(); content.name = 'surface:' + p.name; this.content = content;
+    this.pois = []; this.rocks = []; this.fields = []; this.updaters = [];
+    this.collision.clear();
+    const settled = opts.colony || opts.outpost;
+    const size = opts.colony ? opts.colony.size : 1;
+    const site = { x: (R() - 0.5) * 5000, z: (R() - 0.5) * 5000 - 1500, r: settled ? 700 + size * 420 : 800 };
+    const terrain = this.terrain = new Terrain(p, seed, settled ? [site] : []);
+    content.add(terrain.group);
+    const heightAt = (x, z) => terrain.heightAt(x, z);
+    this.collision.ground = heightAt;
+    // sky, fog and light
+    let sky;
+    if (prof.atmo) { sky = skyTexture(prof); this.stars.visible = false; }
+    else { sky = makeSkyTexture(def.sky, mulberry32(def.seed)); sky.mapping = THREE.EquirectangularReflectionMapping; }
+    this.scene.background = sky; this.skyTex = sky;
+    this.scene.fog = new THREE.Fog(prof.haze, prof.fog[0], prof.fog[1]);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = pmrem.fromEquirectangular(sky); this.scene.environment = this.envRT.texture; pmrem.dispose();
+    SUN_DIR.fromArray(def.sun.dir); SUN_DIR.y = Math.max(0.5, Math.abs(SUN_DIR.y)); SUN_DIR.normalize();
+    this.sun.position.copy(SUN_DIR).multiplyScalar(1000);
+    this.sun.intensity = prof.atmo ? def.sun.intensity * 0.95 : def.sun.intensity;
+    this.hemi.color.set(prof.atmo ? prof.horizon : 0x40485a); this.hemi.groundColor.setHex(prof.hemiG); this.hemi.intensity = prof.atmo ? 1.1 : 0.6;
+    this.fill.intensity = prof.atmo ? 0.5 : 0.3;
+    for (const m of [this.sunCore.material, this.sunHalo.material]) m.fog = false;
+    this.sunHalo.material.opacity = prof.atmo ? 0.6 : 0.35;
+    // settlement
+    let spots = [];
+    if (settled) {
+      const colony = opts.colony || { faction: opts.outpost.faction, name: `${p.name.replace(/ \(uncharted\)/, '')} Outpost`, size: 1, pirate: true };
+      const c = buildColony({ colony, prof, site, heightAt, collision: this.collision, seed });
+      content.add(c.group); this.pois.push(...c.pois); spots = c.batterySpots; this.updaters.push(c.update);
+    }
+    this.updaters.push((dt, t) => terrain.update(dt, t));
+    this.scene.add(content);
+    this.surface = { planet: p, prof, site };
+    // entry: come in low over the horizon, heading for the settlement
+    const a = R() * Math.PI * 2, ex = site.x + Math.cos(a) * 4800, ez = site.z + Math.sin(a) * 4800;
+    const entry = { pos: new THREE.Vector3(ex, heightAt(ex, ez) + 1400, ez), yaw: Math.atan2(-(site.x - ex), -(site.z - ez)) };
+    return { site, batterySpots: spots, entry, prof };
+  }
+  groundAt(x, z) { return this.terrain ? this.terrain.heightAt(x, z) : -Infinity; }
   gateTo(id) { return this.pois.find((p) => p.kind === 'gate' && p.to === id); }
   poi(id) { return this.pois.find((p) => p.id === id); }
 
@@ -270,6 +327,22 @@ export class SectorWorld {
           }
           return true;
         });
+      }
+      if (this.terrain && !s.bp.static) {
+        for (const h of s.hitWorld) {
+          const g = this.terrain.heightAt(h.c.x, h.c.z), pen = g - (h.c.y - h.r);
+          if (pen <= 0) continue;
+          s.pos.y += pen; for (const k of s.hitWorld) k.c.y += pen;
+          this.terrain.normalAt(h.c.x, h.c.z, _v);
+          const vn = s.vel.dot(_v);
+          if (vn < 0) {
+            s.vel.addScaledVector(_v, -vn * 1.25);
+            if (s.cruise.engaged) s.cruise.drop('collision');
+            if (-vn > 9) combat.applyHit(s, Math.min(900, -vn * 8), _v2.set(h.c.x, g, h.c.z), null, 'ram');
+          }
+        }
+        const lim = SURF.play + 2500, d = Math.hypot(s.pos.x, s.pos.z);   // hard edge of the playable area
+        if (d > lim) { s.pos.x *= lim / d; s.pos.z *= lim / d; }
       }
       for (const p of this.pois) {
         if (p.kind !== 'planet') continue;

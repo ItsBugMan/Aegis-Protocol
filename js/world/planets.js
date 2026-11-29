@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { clamp, lerp, canvasTex } from '../core/utils.js';
+import { clamp, lerp, canvasTex, mulberry32 } from '../core/utils.js';
+import { makeNoise } from '../core/noise.js';
 
 const PALETTES = {
   amber: [[0, [120, 85, 65]], [0.15, [205, 165, 120]], [0.3, [160, 100, 70]], [0.45, [232, 208, 168]], [0.55, [190, 140, 100]], [0.7, [150, 110, 90]], [0.85, [214, 172, 122]], [1, [110, 80, 64]]],
@@ -83,6 +84,71 @@ function lavaTextures(R) {
   return { map, emissive };
 }
 
+/** Sphere direction for an equirect pixel, matching THREE.SphereGeometry's UV layout (seamless 3D noise). */
+function sphereDir(u, v) {
+  const phi = u * Math.PI * 2, th = v * Math.PI;
+  return [-Math.cos(phi) * Math.sin(th), Math.cos(th), Math.sin(phi) * Math.sin(th)];
+}
+const seedOf = (s) => { let h = 2166136261; for (const ch of s) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+
+/** Ocean world with continents, deserts, forests and ice caps. Returns { map, land(u,v) }. */
+function terranTextures(name) {
+  const N = makeNoise(seedOf(name)), W = 512, H = 256, land = new Uint8Array(W * H);
+  const map = canvasTex(W, H, (g) => {
+    const img = g.createImageData(W, H), d = img.data;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const [a, b, c] = sphereDir(x / W, y / H), lat = Math.abs(b);
+      const e = N.fbm3(a * 1.6, b * 1.6, c * 1.6, 5) + 0.06, m = N.fbm3(a * 3 + 9, b * 3, c * 3, 3);
+      let r, gg, bb;
+      if (e < 0) { const k = clamp(-e * 4, 0, 1); r = lerp(40, 12, k); gg = lerp(100, 40, k); bb = lerp(150, 92, k); }
+      else {
+        land[y * W + x] = 1;
+        const dry = clamp(0.5 + m * 1.4 - lat * 0.3, 0, 1), hi = clamp(e * 3, 0, 1);
+        r = lerp(lerp(52, 176, dry), 120, hi * 0.6); gg = lerp(lerp(96, 150, dry), 110, hi * 0.6); bb = lerp(lerp(42, 96, dry), 98, hi * 0.6);
+      }
+      const ice = clamp((lat - 0.78) * 9 + N.n3(a * 6, b * 6, c * 6) * 0.6, 0, 1);
+      const i = (y * W + x) * 4;
+      d[i] = lerp(r, 236, ice); d[i + 1] = lerp(gg, 242, ice); d[i + 2] = lerp(bb, 248, ice); d[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  });
+  const clouds = canvasTex(W, H, (g) => {
+    const img = g.createImageData(W, H), d = img.data;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const [a, b, c] = sphereDir(x / W, y / H), v = N.fbm3(a * 2.5 + 40, b * 5, c * 2.5, 5);
+      const i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = clamp((v + 0.05) * 600, 0, 230);
+    }
+    g.putImageData(img, 0, 0);
+  });
+  return { map, clouds, land: (u, v) => land[Math.min(H - 1, (v * H) | 0) * W + Math.min(W - 1, (u * W) | 0)] };
+}
+
+/** Night-side city lights for a colonized world: clusters of warm dots around a few hubs. */
+function cityLights(radius, colony, name, land) {
+  const R = mulberry32(seedOf(name) ^ 0x11687), W = 1024, H = 512;
+  const tex = canvasTex(W, H, (g) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    const hubs = colony.size * 3 + 2;
+    for (let k = 0; k < hubs; k++) {
+      let u = R(), v = 0.25 + R() * 0.5;
+      for (let t = 0; t < 12 && land && !land(u, v); t++) { u = R(); v = 0.25 + R() * 0.5; }
+      const n = 60 + colony.size * 90, spread = 0.012 + R() * 0.03;
+      for (let i = 0; i < n; i++) {
+        const a = R() * 6.283, rr = Math.pow(R(), 1.8) * spread, x = (u + Math.cos(a) * rr) * W, y = (v + Math.sin(a) * rr * 2) * H;
+        if (land && !land(x / W, y / H)) continue;
+        g.fillStyle = `rgba(255,${190 + R() * 50},${110 + R() * 60},${0.35 + R() * 0.6})`; g.fillRect(x, y, 1 + R() * 1.6, 1 + R() * 1.6);
+      }
+    }
+  });
+  return new THREE.Mesh(new THREE.SphereGeometry(radius * 1.003, 64, 40), new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: tex }, uSun: { value: null } },
+    vertexShader: `varying vec3 vN; varying vec2 vUv; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `uniform sampler2D uMap; uniform vec3 uSun; varying vec3 vN; varying vec2 vUv;
+      void main(){ float night=smoothstep(0.12,-0.3,dot(normalize(vN),uSun)); vec3 c=texture2D(uMap,vUv).rgb; gl_FragColor=vec4(c*(night*2.2+0.08),1.0); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+}
+
 function atmosphere(radius, color, sunDir) {
   return new THREE.Mesh(new THREE.SphereGeometry(radius * 1.04, 64, 40), new THREE.ShaderMaterial({
     uniforms: { uColor: { value: new THREE.Color(color[0], color[1], color[2]) }, uSun: { value: sunDir } },
@@ -116,12 +182,15 @@ function rings(radius, R, tint) {
 /** Build a planet group from a sector planet definition. Returns { group, body }. */
 export function buildPlanet(def, R, sunDir) {
   const group = new THREE.Group(); group.position.fromArray(def.pos);
-  let mat;
-  if (def.type === 'lava') {
+  let mat, terran = null;
+  if (def.type === 'terran') {
+    terran = terranTextures(def.name);
+    mat = new THREE.MeshStandardMaterial({ map: terran.map, roughness: 0.75, metalness: 0.05 });
+  } else if (def.type === 'lava') {
     const { map, emissive } = lavaTextures(R);
     mat = new THREE.MeshStandardMaterial({ map, emissiveMap: emissive, emissive: 0xffffff, emissiveIntensity: 1.4, roughness: 0.9 });
   } else if (def.type === 'rock') {
-    mat = new THREE.MeshStandardMaterial({ map: rockTexture(def.palette, R), roughness: 0.95 });
+    mat = new THREE.MeshStandardMaterial({ map: rockTexture(def.palette, R), roughness: 0.95, color: def.atmo && def.atmo[0] > def.atmo[2] ? 0xd8946a : 0xffffff });
   } else {
     const tex = bandedTexture(def.palette, R, def.type === 'gas' ? 1 + ((R() * 2) | 0) : 0, def.type === 'ice' ? 0.06 : 0.14);
     tex.anisotropy = 4;
@@ -131,6 +200,11 @@ export function buildPlanet(def, R, sunDir) {
   const body = new THREE.Mesh(new THREE.SphereGeometry(def.radius, seg, Math.round(seg * 0.66)), mat);
   body.rotation.z = 0.25 * (R() - 0.3);
   group.add(body);
+  if (terran) {
+    const clouds = new THREE.Mesh(new THREE.SphereGeometry(def.radius * 1.012, seg, Math.round(seg * 0.66)), new THREE.MeshStandardMaterial({ map: terran.clouds, transparent: true, depthWrite: false, roughness: 1 }));
+    clouds.name = 'clouds'; body.add(clouds);
+  }
+  if (def.colony) { const L = cityLights(def.radius, def.colony, def.name, terran && terran.land); L.material.uniforms.uSun.value = sunDir; body.add(L); }
   if (def.atmo) group.add(atmosphere(def.radius, def.atmo, sunDir));
   if (def.rings) group.add(rings(def.radius, R, def.type === 'ice' ? [0.85, 0.95, 1.05] : [1, 0.88, 0.74]));
   return { group, body };

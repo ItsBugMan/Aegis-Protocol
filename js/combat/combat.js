@@ -307,7 +307,7 @@ export class CombatManager {
         _v.subVectors(b.pos, a.pos); const d = _v.length();
         if (d >= minD || d < 1e-3) continue;
         _v.divideScalar(d);
-        const ma = a.bp.massTons, mb = b.bp.massTons, wa = mb / (ma + mb), wb = ma / (ma + mb);
+        const ma = a.bp.massTons, mb = b.bp.massTons, wa = a.bp.static ? 0 : b.bp.static ? 1 : mb / (ma + mb), wb = b.bp.static ? 0 : a.bp.static ? 1 : ma / (ma + mb);
         const push = minD - d;
         a.pos.addScaledVector(_v, -push * wa); b.pos.addScaledVector(_v, push * wb);
         const rel = _v2.subVectors(b.vel, a.vel).dot(_v);

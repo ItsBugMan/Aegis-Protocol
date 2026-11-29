@@ -41,6 +41,8 @@ export class CombatManager {
   constructor(scene, fx, vfx) {
     this.scene = scene; this.fx = fx; this.vfx = vfx; this.ships = []; this.listeners = [];
     this.world = null; // SectorWorld (for environment collisions), set by main
+    /** (sideA, sideB) → bool. Default: different sides are hostile; main plugs in galactic politics. */
+    this.hostility = (a, b) => a !== b;
     this.pools = { 0: {}, 1: {} };
     this.missiles = new MissileSystem(scene, fx, vfx);
     this.rails = []; for (let i = 0; i < 6; i++) this.rails.push(beamMesh(scene));
@@ -82,22 +84,24 @@ export class CombatManager {
   emit(type, e) { for (const f of this.listeners) f(type, e); }
 
   addShip(s) { this.ships.push(s); return s; }
+  /** Are these two ships (or owners) enemies? */
+  hostile(a, b) { return a !== b && a.side !== b.side && this.hostility(a.side, b.side); }
   /** Nearest visible hostile. Cloaked ships are only detected inside 300 units. */
   nearestHostile(ship, maxDist = Infinity) {
     let best = null, bd = maxDist * maxDist;
     for (const s of this.ships) {
-      if (!s.alive || s.team === ship.team) continue;
+      if (!s.alive || !this.hostile(s, ship)) continue;
       const d = s.pos.distanceToSquared(ship.pos);
       if (s.mods.cloaked && d > 300 * 300) continue;
       if (d < bd) { bd = d; best = s; }
     }
     return best;
   }
-  hostileCount(team) { let n = 0; for (const s of this.ships) if (s.alive && s.team !== team) n++; return n; }
+  hostileCount(ship) { let n = 0; for (const s of this.ships) if (s.alive && this.hostile(s, ship)) n++; return n; }
   nearestHostileMissile(ship, range) {
     let best = null, bd = range * range;
     for (const m of this.missiles.items) {
-      if (!m.alive || m.team === ship.team) continue;
+      if (!m.alive || !this.hostile(m.owner, ship)) continue;
       const d = m.pos.distanceToSquared(ship.pos); if (d < bd) { bd = d; best = m; }
     }
     return best;
@@ -117,11 +121,11 @@ export class CombatManager {
   }
   launchMissile(owner, pos, dir, def, target, dmgMul = 1) { this.missiles.launch(owner, pos, dir, def, target, dmgMul); }
   /** Closest thing a ray hits: hostile ship, hostile missile, asteroid or structure. */
-  trace(team, origin, dir, range) {
+  trace(owner, origin, dir, range) {
     let best = range, ship = null, missile = null;
     _ray.origin.copy(origin); _ray.direction.copy(dir);
     for (const s of this.ships) {
-      if (!s.alive || s.team === team) continue;
+      if (!s.alive || !this.hostile(s, owner)) continue;
       if (_ray.distanceSqToPoint(s.pos) > s.boundR * s.boundR) continue;
       for (const h of s.hitWorld) {
         _v.subVectors(h.c, origin); const along = _v.dot(dir);
@@ -131,7 +135,7 @@ export class CombatManager {
       }
     }
     for (const m of this.missiles.items) {
-      if (!m.alive || m.team === team) continue;
+      if (!m.alive || !this.hostile(m.owner, owner)) continue;
       _v.subVectors(m.pos, origin); const along = _v.dot(dir);
       if (along > 0 && along < best && _v.lengthSq() - along * along < (m.def.radius + 3) ** 2) { best = along; missile = m; ship = null; }
     }
@@ -141,7 +145,7 @@ export class CombatManager {
   }
   /** Continuous beam weapon tick: trace, damage, draw. */
   fireBeam(owner, origin, dir, range, damage, width = 1.2) {
-    const r = this.trace(owner.team, origin, dir, range);
+    const r = this.trace(owner, origin, dir, range);
     _end.copy(origin).addScaledVector(dir, r.dist);
     if (r.ship) this.applyHit(r.ship, damage, _end, owner, 'beam');
     else if (r.missile) this.missiles.kill(r.missile);
@@ -173,7 +177,7 @@ export class CombatManager {
     const reach = Math.min(range, env);
     _end.copy(start).addScaledVector(dir, reach);
     for (const s of this.ships) {
-      if (!s.alive || s.team === owner.team || !segSphere(start, _end, s.pos, s.boundR)) continue;
+      if (!s.alive || !this.hostile(s, owner) || !segSphere(start, _end, s.pos, s.boundR)) continue;
       for (const h of s.hitWorld) {
         if (segSphere(start, _end, h.c, h.r * 1.1)) {
           _hit.copy(start).sub(h.c).normalize().multiplyScalar(h.r).add(h.c);
@@ -181,7 +185,7 @@ export class CombatManager {
         }
       }
     }
-    for (const m of this.missiles.items) if (m.alive && m.team !== owner.team && segSphere(start, _end, m.pos, m.def.radius + 4)) this.missiles.kill(m);
+    for (const m of this.missiles.items) if (m.alive && this.hostile(m.owner, owner) && segSphere(start, _end, m.pos, m.def.radius + 4)) this.missiles.kill(m);
     const c = STYLE_FX[owner.team].rail;
     const b = this.rails.find((x) => x.t <= 0) || this.rails[0];
     b.t = 0.45; b.len = reach; b.core.visible = b.halo.visible = true;
@@ -200,9 +204,9 @@ export class CombatManager {
 
   // ---------------- hit resolution
   /** Segment test against hostile ships' hit spheres. Writes the impact point to outPoint. */
-  hitTestShips(team, p0, p1, pad, outPoint) {
+  hitTestShips(owner, p0, p1, pad, outPoint) {
     for (const s of this.ships) {
-      if (!s.alive || s.team === team) continue;
+      if (!s.alive || !this.hostile(s, owner)) continue;
       if (!segSphere(p0, p1, s.pos, s.boundR + pad)) continue;
       for (const h of s.hitWorld) {
         if (segSphere(p0, p1, h.c, h.r + pad)) {
@@ -214,14 +218,14 @@ export class CombatManager {
     return null;
   }
   boltTest(b, prev) {
-    const s = this.hitTestShips(b.team, prev, b.pos, 0, _hit);
+    const s = this.hitTestShips(b.owner, prev, b.pos, 0, _hit);
     if (s) {
       this.applyHit(s, b.damage, _hit, b.owner, 'bolt', b);
       if (b.splash) this.splash(_hit, b.splash, b.damage * 0.5, b.owner, s);
       return true;
     }
     for (const m of this.missiles.items) {
-      if (m.alive && m.team !== b.team && segSphere(prev, b.pos, m.pos, m.def.radius + 3)) { this.missiles.kill(m); return true; }
+      if (m.alive && this.hostile(m.owner, b.owner) && segSphere(prev, b.pos, m.pos, m.def.radius + 3)) { this.missiles.kill(m); return true; }
     }
     if (this.world && this.world.collision.segment(prev, b.pos, 0, _hit)) {
       const c = STYLE_FX[b.team][b.style] || [1, 0.7, 0.4];
@@ -236,7 +240,7 @@ export class CombatManager {
     this.vfx.flash(point, c[0] * 6, c[1] * 6, c[2] * 6, radius * 1.4, 0.3, 1.8);
     this.vfx.shockwave(point, radius * 1.6, c[0] * 2, c[1] * 2, c[2] * 2, 0.35);
     for (const s of this.ships) {
-      if (!s.alive || s === except || s.team === owner.team) continue;
+      if (!s.alive || s === except || !this.hostile(s, owner)) continue;
       if (s.pos.distanceTo(point) < radius + s.boundR * 0.6) { _v.copy(point); this.applyHit(s, damage, _v, owner, 'splash'); }
     }
   }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, canvasTex, mulberry32, worldRand } from '../core/utils.js';
 import { TEX } from '../core/assets.js';
-import { SECTORS } from '../config/sectors.js';
+import { SECTORS } from '../galaxy/galaxy.js';
 import { buildPlanet } from './planets.js';
 import { STATION_BUILDERS, buildJumpGate, updateGateShaders } from './structures.js';
 import { CollisionWorld } from './collision.js';
@@ -158,6 +158,7 @@ export class SectorWorld {
   load(id) {
     this.unload();
     const def = SECTORS[id]; this.def = def;
+    if (this.onBeforeLoad) this.onBeforeLoad(def);
     const R = mulberry32(def.seed);
     const content = new THREE.Group(); content.name = 'sector:' + id; this.content = content;
     // sky + environment
@@ -207,11 +208,11 @@ export class SectorWorld {
     }
     // stations
     for (const st of def.stations) {
-      const b = STATION_BUILDERS[st.kind]();
+      const b = STATION_BUILDERS[st.kind](st.faction);
       b.group.position.fromArray(st.pos); content.add(b.group);
       if (b.update) this.updaters.push(b.update);
       for (const c of b.colliders || []) this.collision.addBody(c.obj, c.spheres);
-      this.pois.push({ id: 'station:' + st.name, kind: 'station', name: st.name.toUpperCase(), pos: b.group.position, radius: b.radius, dockable: st.dockable, station: st });
+      this.pois.push({ id: 'station:' + st.name, kind: 'station', name: st.name.toUpperCase(), pos: b.group.position, radius: b.radius, dockable: st.dockable, station: st, faction: st.faction });
     }
     // jump gates (facing the sector origin)
     for (const gd of def.gates) {

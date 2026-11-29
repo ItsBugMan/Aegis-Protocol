@@ -44,7 +44,7 @@ export const EFFECTS = {
 };
 
 const hostilesInRange = (ship, combat, range) =>
-  combat.ships.filter((s) => s.alive && s.team !== ship.team && s.pos.distanceTo(ship.pos) < range);
+  combat.ships.filter((s) => s.alive && combat.hostile(s, ship) && s.pos.distanceTo(ship.pos) < range);
 
 function warpFx(fx, p, scale = 1) {
   fx.burst(p, 40, 160 * scale, 0.7, 18 * scale, 60 * scale, 0.5, 0.8, 1, null, 1.5);
@@ -141,7 +141,7 @@ export const MODULES = {
     activate(ship, ctx, slot) {
       let best = ship, worst = ship.hullFrac + ship.shields.minFrac() * 0.5;
       for (const s of ctx.combat.ships) {
-        if (!s.alive || s.team !== ship.team || s === ship || s.pos.distanceTo(ship.pos) > 1500) continue;
+        if (!s.alive || s.side !== ship.side || s === ship || s.pos.distanceTo(ship.pos) > 1500) continue;
         const v = s.hullFrac + s.shields.minFrac() * 0.5; if (v < worst) { worst = v; best = s; }
       }
       if (best === ship && ship.hull >= ship.hullMax && ship.shields.minFrac() >= 1) return 'NOTHING TO REPAIR';

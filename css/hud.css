@@ -381,3 +381,31 @@ body.portrait #shipStatus { bottom: calc(252px * var(--s) + var(--sa-b)) }
 body.portrait #btnAct { bottom: calc(322px * var(--s) + var(--sa-b)) !important }
 body.portrait #cruiseInd { bottom: calc(360px * var(--s) + var(--sa-b)) !important }
 body.portrait #joyHint { left: calc(140px * var(--s) + var(--sa-l)); bottom: calc(170px * var(--s) + var(--sa-b)) }
+
+/* ---------- milestone 7: galaxy map, powers, contracts ---------- */
+.marker.neu { color: #b9c3cf } .marker.neu .hp { display: block }
+#mapTabs { display: flex; gap: 4px }
+.ovl #mapTabs button { position: static; width: auto; height: 28px; margin: 0; padding: 0 10px; font-size: 10px; letter-spacing: .12em; background: rgba(143, 233, 255, .05) }
+.ovl #mapTabs button.sel { border-color: var(--warn); color: var(--warn); background: rgba(255, 207, 74, .1) }
+.mapBody { flex: 1; min-height: 0; display: flex; gap: 6px; position: relative }
+.mapBody #mapCanvas { flex: 1 }
+#mapSide { width: min(34%, 230px); overflow: auto; font-size: 10px; color: #b5dbe6; padding: 6px; border: 1px solid var(--line); border-radius: 4px; background: rgba(0, 6, 14, .6); touch-action: pan-y }
+#mapSide b { color: #dff9ff; font-size: 12px } #mapSide .row { display: flex; justify-content: space-between; gap: 6px; margin: 2px 0 }
+#mapSide .row span:first-child { color: var(--hud-dim) } #mapSide .hand { color: var(--warn) } #mapSide .warn { color: var(--danger); margin: 4px 0 }
+#mapSide .planets { margin: 5px 0; line-height: 1.4 }
+#mapSide .btns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px }
+.ovl #mapSide button { position: static; width: auto; height: 28px; margin: 0; padding: 0 8px; font-size: 9px; letter-spacing: .1em; background: rgba(143, 233, 255, .06) }
+#powersView { flex: 1; overflow: auto; font-size: 10px; color: #b5dbe6; touch-action: pan-y }
+.pwCols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 10px }
+@media (max-width: 700px) { .pwCols { grid-template-columns: 1fr } #mapSide { width: 44% } }
+.pwTable { width: 100%; border-collapse: collapse } .pwTable th { text-align: left; color: var(--hud-dim); font-weight: 400; padding: 2px 4px }
+.pwTable td { padding: 3px 4px; border-top: 1px solid rgba(143, 233, 255, .08) } .pwTable tr { cursor: pointer } .pwTable tr.sel td { background: rgba(255, 207, 74, .08) }
+.pwTable i, .rel i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px }
+.rep { position: relative; width: 70px; height: 6px; background: rgba(255, 255, 255, .08) } .rep b { position: absolute; top: 0; bottom: 0 }
+.st-member { color: var(--warn) } .st-ally, .st-friendly { color: var(--eng) } .st-hostile { color: var(--danger) }
+.pwSel { margin-top: 8px; line-height: 1.4 } .rels { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin-top: 4px }
+.rel { display: flex; align-items: center; gap: 4px } .rel span { flex: 1; color: var(--hud-dim) } .rel em { font-style: normal; color: var(--hud-dim) }
+.rel.st-war span { color: var(--danger) } .rel.st-alliance span, .rel.st-treaty span { color: var(--eng) } .rel.st-ceasefire span { color: var(--warn) }
+.pwHead { color: var(--hud); letter-spacing: .14em; margin-bottom: 4px }
+.news { padding: 3px 0; border-bottom: 1px solid rgba(143, 233, 255, .06); line-height: 1.35 } .news span { color: var(--hud-dim); margin-right: 6px }
+.news.k-war { color: #ff9a9a } .news.k-battle { color: #ffc7a0 } .news.k-peace, .news.k-treaty { color: #a8ffd0 } .news.k-trade { color: #ffe39a } .news.k-expand { color: #9fb3c4 }

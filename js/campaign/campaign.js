@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MISSIONS } from '../config/campaign.js';
-import { SECTORS } from '../config/sectors.js';
+import { SECTORS } from '../galaxy/galaxy.js';
 
 const _v = new THREE.Vector3();
 

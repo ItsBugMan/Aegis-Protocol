@@ -18,11 +18,11 @@ let NEXT_ID = 1;
 
 /** A ship entity: model + physics + power + shields + weapons + hull. Player and AI share this. */
 export class Ship {
-  constructor({ blueprint, faction, team, name, scene, combat, isPlayer = false, loadout = null }) {
+  constructor({ blueprint, faction, team, name, scene, combat, isPlayer = false, loadout = null, side = null }) {
     this.loadout = loadout;
     this.id = NEXT_ID++;
     this.bp = BLUEPRINTS[blueprint]; this.factionId = faction; this.faction = FACTIONS[faction];
-    this.team = team; this.name = name || this.bp.short; this.isPlayer = isPlayer;
+    this.team = team; this.side = side || (isPlayer ? 'player' : faction); this.name = name || this.bp.short; this.isPlayer = isPlayer;
     this.scene = scene; this.combat = combat; this.fx = combat.fx;
     this.model = buildShipModel(this.bp.model, factionMaterials(faction), this.faction);
     scene.add(this.model.root);

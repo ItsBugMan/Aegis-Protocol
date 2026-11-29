@@ -84,6 +84,34 @@ locked target. Ships, shots and missiles collide with asteroids and structures; 
 Modules are data in `js/config/modules.js` and drive a shared status-effect system
 (speed, damage dealt/taken, cloak, anchor, marked, jammed, repair over time).
 
+## The galaxy
+
+Open World spans **505 real star systems** within about 80 light-years of Sol, built from the HYG star catalogue
+and the Open Exoplanet Catalogue (see `DATA_LICENSES.md`). Each system's star colour follows its real spectral type
+and its planets are its confirmed exoplanets (or marked *uncharted*). Jump lanes connect each system to its real
+nearest neighbours, and every gate points toward the star it leads to. The four campaign sectors are pinned to real
+stars: Kepler's Reach (Tau Ceti), Halcyon Yards (Epsilon Eridani), Cinder Belt (Barnard's Star) and Tempest Deep
+(Gliese 876).
+
+**Powers**: eleven fictional factions hold territory on the real map. They are the Terran Union, the Aegis
+Protectorate, the Centauri Compact, the Sirius Hegemony, the Procyon Syndicate, the Altair Dominion, the Vega
+Concord, the Cygnus Free Worlds and the Fomalhaut Freeholds, plus the Red Talon and Wolf Raiders pirates.
+A background simulation advances one galactic day about every 25 s of play:
+
+- Relations drift with ideology, borders, trade and shared enemies.
+- Powers declare war, sign ceasefires, treaties, alliances and trade agreements, and colonize unclaimed stars.
+- Wars open fronts on border systems that flip ownership.
+- If a front is in your system, it is fought live and the result is real.
+
+Everything shows up in the galactic news (MAP → POWERS).
+
+**Your career**: you start as an Aegis ensign. At any station's FACTION tab you can resign, or join another
+power once you have enough reputation; its enemies become yours, and you earn rank, salary and cheaper repairs.
+Or go freelance and take mercenary **contracts** (hunt, defend, assault) from any power that isn't hostile to
+you. Taking work against a power makes it hostile until the job is done. Plot multi-jump routes on MAP → GALAXY.
+
+Regenerate the star data with `python3 tools/build_galaxy.py hygdata_v41.csv open_exoplanet_catalogue.txt > js/config/galaxy/stars.js`.
+
 ## Open world
 
 Four sectors linked by jump gates: **Kepler's Reach** (home), **Halcyon Yards**, **Cinder Belt** and **Tempest Deep**,
@@ -126,6 +154,8 @@ js/ship/              ship entity, procedural ship factory, physics, power, shie
 js/ai/                AI controller (drives ships through the same command interface as the player)
 js/combat/            combat manager (hits, collisions, deaths), missiles, wave director, wingmen
 js/campaign/          mission tracker (objectives, scripted assaults, gate routing)
+js/galaxy/            star systems & lanes, sector generation, politics simulation, contracts, live battles
+tools/                build_galaxy.py (catalogue → star data)
 js/world/             sector loader, planets, stations & jump gates, collision world, encounter director
 js/ui/                HUD, sector map, drydock
 ```
@@ -137,4 +167,5 @@ js/ui/                HUD, sector map, drydock
 3. ✅ Active modules (Q/E/R/F), all five playable classes, class picker
 4. ✅ Open world: cruise drive, jump gates, four sectors, dynamic encounters, docking, saves
 5. ✅ Stations: drydock (repair, hulls, loadouts), AI wingmen, 7-mission campaign
+7. ✅ Living galaxy: 505 real star systems, 11 powers with diplomacy and wars, live battles, factions & mercenary contracts
 6. ✅ Visual overhaul: PBR materials, bloom, shadows, detailed models, new weapons and effects, environment collisions, auto-fire, quality presets

@@ -20,8 +20,8 @@ const TYPES = {
       const dz = D.danger;
       e.freighter = D.spawn('freighter', 'civil', 0, e.pos, rr(0, 6), { name: pick(FREIGHTER_NAMES), warp: false });
       e.hostiles = [];
-      for (let i = 0; i < 1 + dz; i++) e.hostiles.push(D.spawnAround('corvette', 'talon', 1, e.pos, rr(700, 1100)));
-      if (dz >= 2) e.hostiles.push(D.spawnAround('destroyer', 'talon', 1, e.pos, rr(900, 1300)));
+      for (let i = 0; i < 1 + dz; i++) e.hostiles.push(D.spawnAround('corvette', D.sides.pirate, 1, e.pos, rr(700, 1100)));
+      if (dz >= 2) e.hostiles.push(D.spawnAround('destroyer', D.sides.pirate, 1, e.pos, rr(900, 1300)));
       e.friends = [e.freighter];
       D.say(`DISTRESS · ${e.freighter.name} UNDER ATTACK`);
     },
@@ -36,7 +36,7 @@ const TYPES = {
     activate(e, D) {
       const n = 2 + D.danger + (Math.random() < 0.4 ? 1 : 0);
       e.hostiles = [];
-      for (let i = 0; i < n; i++) e.hostiles.push(D.spawnAround(i === 0 && D.danger >= 2 ? 'destroyer' : 'corvette', 'talon', 1, e.pos, rr(1400, 2200)));
+      for (let i = 0; i < n; i++) e.hostiles.push(D.spawnAround(i === 0 && D.danger >= 2 ? 'destroyer' : 'corvette', D.sides.ambusher, 1, e.pos, rr(1400, 2200)));
       D.say('INTERDICTED · RED TALON AMBUSH');
     },
     check(e) { if (e.hostiles.every((s) => !s.alive)) return 'success'; },
@@ -48,11 +48,11 @@ const TYPES = {
       const dz = D.danger;
       e.friends = [];
       const allies = dz >= 3 ? ['aegisDestroyer', 'tacticalCruiser', 'aegisCorvette'] : ['aegisDestroyer', 'aegisCorvette'];
-      allies.forEach((id, i) => e.friends.push(D.spawnAround(id, 'aegis', 0, e.pos, rr(300, 600), { name: `AEGIS-${10 + D.serial()}`, warp: false })));
+      allies.forEach((id, i) => e.friends.push(D.spawnAround(id, D.sides.friend, 0, e.pos, rr(300, 600), { name: `${D.sides.friendShort}-${10 + D.serial()}`, warp: false })));
       e.hostiles = [];
       const foes = ['destroyer', 'corvette', 'corvette'].concat(dz >= 2 ? ['corvette'] : [], dz >= 3 ? ['destroyer'] : []);
-      for (const id of foes) e.hostiles.push(D.spawnAround(id, 'talon', 1, e.pos, rr(900, 1400), { warp: false }));
-      D.say('AEGIS PATROL ENGAGED · ASSIST');
+      for (const id of foes) e.hostiles.push(D.spawnAround(id, D.sides.foe, 1, e.pos, rr(900, 1400), { warp: false }));
+      D.say(`${D.sides.friendShort} PATROL ENGAGED · ${D.sides.foeShort} ATTACKING`);
     },
     check(e) { if (e.hostiles.every((s) => !s.alive)) return 'success'; },
     reward: (D) => 450 * D.danger, successMsg: (e) => `SKIRMISH WON · ${e.friends.filter((s) => s.alive).length} ALLIES SURVIVED`,
@@ -82,9 +82,9 @@ const TYPES = {
     name: 'Bounty Target', icon: '$', activateRange: 6000,
     activate(e, D) {
       const id = D.danger >= 2 ? 'talonDreadnought' : 'destroyer';
-      e.target = D.spawn(id, 'talon', 1, e.pos, rr(0, 6), { name: e.bountyName, elite: true, warp: false });
+      e.target = D.spawn(id, D.sides.pirate, 1, e.pos, rr(0, 6), { name: e.bountyName, elite: true, warp: false });
       e.hostiles = [e.target];
-      for (let i = 0; i < 1 + D.danger; i++) e.hostiles.push(D.spawnAround('corvette', 'talon', 1, e.pos, rr(400, 700), { warp: false }));
+      for (let i = 0; i < 1 + D.danger; i++) e.hostiles.push(D.spawnAround('corvette', D.sides.pirate, 1, e.pos, rr(400, 700), { warp: false }));
       D.say(`BOUNTY TARGET SIGHTED · ${e.bountyName}`);
     },
     check(e) { if (!e.target.alive) return 'success'; },
@@ -111,6 +111,7 @@ export class EncounterDirector {
   }
   reset(sectorDef) {
     for (const e of this.list) this.cleanup(e, true);
+    this.D.sides = this.ctx.sides ? this.ctx.sides(sectorDef) : { pirate: 'talon', ambusher: 'talon', friend: 'aegis', foe: 'talon', friendShort: 'AEGIS', foeShort: 'TALON' };
     this.list = []; this.def = sectorDef; this.D.danger = sectorDef.danger;
     this.timer = rr(6, 12); this.ambushGrace = 25;
   }

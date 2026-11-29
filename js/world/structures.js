@@ -11,8 +11,8 @@ const shadowAll = (g) => g.traverse((o) => { if (o.isMesh) { o.castShadow = true
 function merged(parts, uvScale = 40) { const g = mergeGeometries(parts); boxProjectUVs(g, uvScale); return g; }
 const cylZ = (r1, r2, h, s) => { const g = new THREE.CylinderGeometry(r1, r2, h, s); g.rotateX(Math.PI / 2); return g; };
 
-export function buildShipyard() {
-  const mats = factionMaterials('aegis');
+export function buildShipyard(faction = 'aegis') {
+  const mats = factionMaterials(faction);
   const parts = [], wins = [];
   parts.push(new THREE.TorusGeometry(380, 22, 10, 72));
   parts.push(cylZ(60, 60, 170, 20));
@@ -34,8 +34,8 @@ export function buildShipyard() {
   return { group, radius: 420, colliders: [{ obj: spin, spheres: col }], update: (dt) => { spin.rotation.z += dt * 0.03; } };
 }
 
-export function buildOutpost() {
-  const mats = factionMaterials('civil');
+export function buildOutpost(faction = 'civil') {
+  const mats = factionMaterials(faction);
   const parts = [], wins = [], accents = [];
   parts.push(new THREE.CylinderGeometry(45, 45, 220, 16));                   // core
   parts.push(new THREE.CylinderGeometry(20, 45, 60, 16).translate(0, -140, 0));
@@ -58,8 +58,8 @@ export function buildOutpost() {
   return { group, radius: 260, colliders: [{ obj: spin, spheres: col }], update: (dt) => { spin.rotation.y += dt * 0.05; } };
 }
 
-export function buildCloudCity() {
-  const mats = factionMaterials('civil');
+export function buildCloudCity(faction = 'civil') {
+  const mats = factionMaterials(faction);
   const parts = [], wins = [], domes = [];
   parts.push(new THREE.CylinderGeometry(520, 480, 40, 48));                  // main platform
   parts.push(new THREE.CylinderGeometry(470, 60, 380, 48).translate(0, -210, 0)); // keel cone

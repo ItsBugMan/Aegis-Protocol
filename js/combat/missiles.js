@@ -55,7 +55,7 @@ export class MissileSystem {
       m.vel.copy(_d).multiplyScalar(ns); m.dir.copy(_d);
       _prev.copy(m.pos); m.pos.addScaledVector(m.vel, dt);
       // impact
-      const hit = combat.hitTestShips(m.team, _prev, m.pos, def.radius * 0.5, _hit);
+      const hit = combat.hitTestShips(m.owner, _prev, m.pos, def.radius * 0.5, _hit);
       if (hit) { combat.applyHit(hit, m.damage, _hit, m.owner, 'missile'); this.kill(m); continue; }
       if (combat.world && combat.world.collision.segment(_prev, m.pos, def.radius * 0.5)) { this.kill(m); continue; }
       // trail

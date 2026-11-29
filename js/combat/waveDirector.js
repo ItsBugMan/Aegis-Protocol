@@ -51,7 +51,7 @@ export class WaveDirector {
       this.timer -= dt;
       if (this.timer <= 0) { this.spawnWave(); this.state = 'active'; }
     } else if (this.state === 'active') {
-      this.remaining = this.combat.hostileCount(this.player.team);
+      this.remaining = this.combat.hostileCount(this.player);
       if (this.remaining === 0) {
         this.state = 'intermission'; this.timer = GAME.combat.intermission;
         this.player.repair(GAME.combat.waveRepair);

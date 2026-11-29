@@ -42,7 +42,7 @@ export class CameraRig {
    * Resolve the world aim point under the reticle.
    * Aim assist: if the reticle is over the locked target or its lead point, aim exactly at the lead.
    */
-  computeAim(team, ships, lock, lead) {
+  computeAim(isEnemy, ships, lock, lead) {
     const origin = this.cam.position;
     this.ray.origin.copy(origin); this.ray.direction.copy(this.aimDir);
     this.assisted = false;
@@ -55,7 +55,7 @@ export class CameraRig {
     }
     let best = 4000;
     for (const s of ships) {
-      if (!s.alive || s.team === team) continue;
+      if (!s.alive || !isEnemy(s)) continue;
       for (const h of s.hitWorld) {
         if (this.ray.distanceSqToPoint(h.c) < h.r * h.r) {
           const along = _v1.subVectors(h.c, origin).dot(this.aimDir) - h.r;

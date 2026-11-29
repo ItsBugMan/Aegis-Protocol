@@ -12,7 +12,11 @@ import { GAME } from './config/game.js';
 import { BLUEPRINTS, PLAYABLE } from './config/blueprints.js';
 import { WEAPONS } from './config/weapons.js';
 import { MODULES } from './config/modules.js';
-import { SECTORS } from './config/sectors.js';
+import { SECTORS, SYS, route as galaxyRoute, refreshSector } from './galaxy/galaxy.js';
+import { Politics } from './galaxy/politics.js';
+import { Contracts } from './galaxy/contracts.js';
+import { BattleManager } from './galaxy/battles.js';
+import { POWERS, POWER_IDS, isPirate } from './config/powers.js';
 import { SectorWorld } from './world/sectorWorld.js';
 import { EncounterDirector } from './world/encounters.js';
 import { CombatManager } from './combat/combat.js';
@@ -48,6 +52,8 @@ const fx = new ParticlePool(4000); scene.add(fx.points);
 const vfx = new VFX(scene, fx);
 const combat = new CombatManager(scene, fx, vfx);
 combat.world = world;
+const politics = new Politics(save);
+combat.hostility = (a, b) => politics.hostile(a, b);
 pipeline.init(scene, camera);
 const input = new InputManager(canvas);
 const rig = new CameraRig(camera);
@@ -65,7 +71,7 @@ const IDLE = { thrust: 0, yaw: 0, lift: 0, fire: false, broadside: false, launch
 let lastNag = 0;
 const nag = (msg) => { if (G.time - lastNag > 1.5) { lastNag = G.time; hud.toast(msg, 1.2); } };
 let saveT = 0;
-function persist() { save.credits = G.credits; save.ship = G.player.bp.id; save.sector = world.def.id; writeSave(save); }
+function persist() { save.galaxy = politics.s; save.credits = G.credits; save.ship = G.player.bp.id; save.sector = world.def.id; writeSave(save); }
 
 /* ---------------- player ship (swappable class) ---------------- */
 function createPlayer(bpId) {
@@ -115,10 +121,13 @@ function createPlayer(bpId) {
 }
 
 /* ---------------- spawning ---------------- */
-const serial = { talon: 0, aegis: 10, civil: 0 };
-function spawnShip(id, faction, team, pos, yaw, opts = {}) {
-  const name = opts.name || (faction === 'talon' ? `TALON-${String(++serial.talon).padStart(2, '0')}` : `AEGIS-${++serial.aegis}`);
-  const s = combat.addShip(new Ship({ blueprint: id, faction, team, name, scene, combat }));
+const serial = {};
+function spawnShip(id, faction, _team, pos, yaw, opts = {}) {
+  serial[faction] = (serial[faction] || 0) + 1;
+  const prefix = POWERS[faction] ? POWERS[faction].short : faction === 'civil' ? 'MV' : 'AEGIS';
+  const name = opts.name || `${prefix}-${String(serial[faction] + 10).padStart(2, '0')}`;
+  const side = opts.side || faction, team = politics.hostile('player', side) ? 1 : 0;
+  const s = combat.addShip(new Ship({ blueprint: id, faction, team, name, scene, combat, side }));
   s.reset(pos, yaw);
   if (opts.elite) {
     s.elite = true; s.hullMax = Math.round(s.hullMax * 1.5); s.hull = s.hullMax;
@@ -127,7 +136,7 @@ function spawnShip(id, faction, team, pos, yaw, opts = {}) {
   }
   if (opts.warp !== false) {
     s.physics.vel.copy(s.physics.fwd).multiplyScalar(s.bp.flight.maxSpeed * 2.5); // drop out of jump fast, then brake
-    fx.burst(pos, 40, 160, 0.8, 20, 70, faction === 'talon' ? 1 : 0.5, 0.6, faction === 'talon' ? 0.3 : 1, null, 1.5);
+    fx.burst(pos, 40, 160, 0.8, 20, 70, team ? 1 : 0.5, 0.6, team ? 0.3 : 1, null, 1.5);
     fx.burst(pos, 20, 40, 1.2, 40, 120, 0.9, 0.5, 1, null, 1);
   } else s.physics.vel.copy(s.physics.fwd).multiplyScalar(s.bp.flight.maxSpeed * 0.3);
   if (s.bp.ai) s.ai = new AIController(s, combat);
@@ -148,6 +157,7 @@ G.director = new WaveDirector({ combat, player: null, spawn: spawnEnemy, hud });
 G.encounters = new EncounterDirector({
   combat, fx, hud, world, scene, getPlayer: () => G.player, spawnShip, reward, warpOut,
   onResolved: (kind, ok) => G.campaign.event('encounter', { kind, ok, sector: world.def.id }),
+  sides: (def) => encounterSides(def),
 });
 G.wingmen = new WingmanManager({ save, combat, spawnShip, warpOut, getPlayer: () => G.player, getLock: () => G.lock, hud });
 G.campaign = new Campaign(save, {
@@ -166,11 +176,13 @@ G.campaign = new Campaign(save, {
 });
 function checkSectorObjective() { if (G.mode === 'open') G.campaign.event('sector', { sector: world.def.id }); }
 /** Point NAV at the current objective unless the player already chose a course. */
-function autoTrack() { if (G.mode === 'open' && !G.nav) { const t = G.campaign.target(world); if (t) G.nav = t; } }
+function autoTrack() { if (G.mode === 'open' && !G.nav && !G.route) { const t = G.campaign.target(world); if (t) G.nav = t; } }
 const drydock = new Drydock({
   save, player: () => G.player, credits: () => G.credits, wingmen: G.wingmen, campaign: G.campaign, persist: () => persist(),
   spend: (n) => { if (G.credits < n) return false; G.credits -= n; return true; },
   refit: (hull) => refit(hull),
+  politics, contracts: null, systemId: () => world.def.id,
+  onStanding: () => { refreshSides(); persist(); },
   undock: () => { state = 'play'; G.player.shields.reset(); hud.toast('UNDOCKED', 1.2); canvas.focus(); },
 });
 
@@ -216,10 +228,13 @@ combat.on((type, e) => {
   }
   if (type === 'kill') {
     if (e.ship === player) { onPlayerDeath(); return; }
-    if (e.ship.team !== player.team) {
+    if (combat.hostile(e.ship, player)) {
       const bounty = e.ship.bountyValue ?? e.ship.bp.bounty;
       G.kills++; G.score += bounty; save.kills++;
-      if (G.mode === 'open') { G.credits += bounty; G.campaign.event('kill', { sector: world.def.id, ship: e.ship }); }
+      if (G.mode === 'open') {
+        G.credits += bounty; G.campaign.event('kill', { sector: world.def.id, ship: e.ship });
+        if (e.owner === player || e.owner?.side === 'player') { politics.onKill(e.ship.side, world.def.id); contracts.onKill(e.ship.side); }
+      }
       hud.hitMarker(true);
       hud.toast(`${e.ship.elite ? e.ship.name : e.ship.bp.short} DESTROYED${bounty ? `  +${bounty}` : ''}`, 1.6);
     } else {
@@ -252,7 +267,7 @@ function selectMode(m) {
   if (btn('classGrid').children.length) selectClass(selected);
   btn('modeOpenSub').textContent = save.credits || save.kills
     ? `Continue in ${SECTORS[save.sector].name} · ${save.credits.toLocaleString()} CR`
-    : 'Explore four sectors, take on encounters, earn credits.';
+    : '505 real star systems, rival powers, wars and contracts.';
 }
 function selectClass(id, warn = false) {
   selected = id;
@@ -272,8 +287,68 @@ function selectClass(id, warn = false) {
 /* ---------------- sectors, nav, cruise, gates, docking ---------------- */
 const mapView = new MapView({
   onSelect: (t) => setNav(t),
+  onRoute: (id) => plotRoute(id),
+  politics,
 });
-const mapState = () => ({ world, player: G.player, encounters: G.encounters.list, ships: combat.ships, nav: G.nav });
+const mapState = () => ({ world, player: G.player, encounters: G.encounters.list, ships: combat.ships, nav: G.nav, combat, routePath: G.route });
+
+/* ---------------- galaxy: politics, contracts, live battles ---------------- */
+const contracts = new Contracts(politics, {
+  reward: (n, msg) => reward(n, msg),
+  banner: (a, b) => hud.banner(a, b, 3),
+  toast: (m) => hud.toast(m, 1.6),
+});
+drydock.api.contracts = contracts;
+/** Re-tint projectile colours after diplomacy or contracts change who is hostile. */
+function refreshSides() { for (const s of combat.ships) if (s !== G.player) s.team = politics.hostile('player', s.side) ? 1 : 0; }
+const battles = new BattleManager({ politics, combat, spawnShip, hud, world, getPlayer: () => G.player });
+world.onBeforeLoad = (def) => refreshSector(def, politics);
+G.politics = politics; G.contracts = contracts; G.battles = battles;
+/** Which factions show up in this system's encounters. */
+function encounterSides(def) {
+  const owner = politics.owner(def.id), me = politics.player.f;
+  const pirate = owner && isPirate(owner) ? owner : (SYS[def.id].x > 0 ? 'talon' : 'wolf');
+  let friend = owner && !isPirate(owner) && !politics.hostile('player', owner) ? owner : me || 'aegis';
+  const foes = politics.enemies(friend).filter((f) => !isPirate(f) && f !== me && politics.hostile('player', f));
+  const foe = foes.length ? foes[0] : pirate;
+  const ambusher = me && politics.enemies(me).filter((f) => !isPirate(f)).length && Math.random() < 0.4 ? politics.enemies(me).filter((f) => !isPirate(f))[0] : pirate;
+  return { pirate, friend, foe, ambusher, friendShort: POWERS[friend]?.short || 'AEGIS', foeShort: POWERS[foe]?.short || 'PIRATE' };
+}
+politics.on((ev) => {
+  if (ev.type === 'news' && G.mode === 'open' && state === 'play') {
+    const me = politics.player.f, here = world.def ? world.def.id : null;
+    const relevant = (me && ev.involves.includes(me)) || ev.kind === 'war' || ev.text.includes(SYS[here]?.name || '§');
+    if (relevant) hud.toast(`📡 ${ev.text.toUpperCase()}`, 3.5);
+  }
+  if (ev.type === 'front') contracts.onFront(ev.front, ev.winner, ev.live);
+});
+let politicsT = 0;
+function galaxyTick(dt) {
+  politicsT += dt;
+  if (politicsT < 25) return;
+  politicsT = 0;
+  politics.tick(); contracts.tick(); refreshSides();
+  const me = politics.player.f;
+  if (me) { const pay = 40 * (politics.rank() + 1); G.credits += pay; }
+  battles.check(world.def.id);
+  persist();
+}
+/** Plot a multi-jump route on the galaxy map; NAV then follows the gates one by one. */
+function plotRoute(id) {
+  if (!id) { G.route = null; hud.toast('ROUTE CLEARED', 1); return; }
+  const path = galaxyRoute(world.def.id, id);
+  if (!path) { nag('NO ROUTE'); return; }
+  G.route = path; G.nav = null; followRoute();
+  hud.toast(`ROUTE TO ${SYS[id].name.toUpperCase()} · ${path.length - 1} JUMPS`, 2);
+}
+function followRoute() {
+  if (!G.route) return;
+  const here = world.def.id, i = G.route.indexOf(here);
+  if (i < 0) { G.route = galaxyRoute(here, G.route[G.route.length - 1]); return followRoute(); }
+  if (i === G.route.length - 1) { hud.banner('ROUTE COMPLETE', SYS[here].name.toUpperCase(), 3); G.route = null; return; }
+  const gate = world.gateTo(G.route[i + 1]);
+  if (gate) G.nav = { type: 'poi', id: gate.id, name: gate.name, pos: gate.pos, kind: 'gate', radius: gate.radius };
+}
 
 function clearShips() {
   G.wingmen.despawnAll(true);
@@ -291,12 +366,13 @@ function placePlayer(at) {
   rig.snapTo(p.pos); rig.yaw = p.physics.yaw;
 }
 function loadSector(id, at = null) {
+  battles.leave();
   clearShips();
   if (!world.def || world.def.id !== id) world.load(id);
   G.encounters.reset(world.def);
   G.nav = null;
   placePlayer(at);
-  if (G.mode === 'open') { G.wingmen.spawnAll(); autoTrack(); }
+  if (G.mode === 'open') { G.wingmen.spawnAll(); if (G.route) followRoute(); autoTrack(); battles.check(world.def.id); }
 }
 function navTargets() {
   const out = [];
@@ -346,6 +422,7 @@ function updateJump(dt) {
   }
   if (J.t > 1.3) {
     btn('jumpFx').classList.remove('on'); G.jumping = null;
+    if (G.route) G.autoCruiseT = 2;
     const d = world.def;
     hud.banner(d.name.toUpperCase(), `${'⚠'.repeat(d.danger)} · ${d.desc}`, 4);
   }
@@ -372,12 +449,13 @@ function updateAction(dt, cmd) {
 let dockedAt = null;
 function dock(poi) {
   if (combat.nearestHostile(G.player, 3000)) { nag('CANNOT DOCK · HOSTILES NEARBY'); return; }
+  if (poi.faction && politics.hostile('player', poi.faction)) { nag(`DOCKING DENIED · THE ${POWERS[poi.faction]?.short || ''} CONSIDER YOU HOSTILE`); return; }
   dockedAt = poi; state = 'dock';
   G.player.shields.reset(); G.player.power.reset(); G.player.weapons.reset(); G.player.clearEffects();
   save.dock = { sector: world.def.id, id: poi.id };
   persist();
   if (document.pointerLockElement) document.exitPointerLock();
-  drydock.open(poi.name);
+  drydock.open(poi.name, poi.faction);
   G.campaign.event('dock', { poiId: poi.id, sector: world.def.id });
 }
 /** Swap hull / loadout while docked: rebuild the player ship at the berth and bring the wing along. */
@@ -492,7 +570,7 @@ function handleEvents() {
 const _d = new THREE.Vector3();
 function cycleLock() {
   const player = G.player;
-  const list = combat.ships.filter((s) => s.alive && s.team !== player.team)
+  const list = combat.ships.filter((s) => s.alive && combat.hostile(s, player))
     .sort((a, b) => a.pos.distanceToSquared(player.pos) - b.pos.distanceToSquared(player.pos));
   if (!list.length) { G.lock = null; return; }
   G.lock = list[(list.indexOf(G.lock) + 1) % list.length]; G.lockHold = 4;
@@ -505,7 +583,7 @@ function updateLock(dt) {
   if (G.lockHold <= 0) {
     let best = null, bestAng = GAME.combat.lockCone;
     for (const s of combat.ships) {
-      if (!s.alive || s.team === player.team) continue;
+      if (!s.alive || !combat.hostile(s, player)) continue;
       const ang = rig.aimDir.angleTo(_d.subVectors(s.pos, camera.position));
       if (ang < bestAng) { bestAng = ang; best = s; }
     }
@@ -539,6 +617,7 @@ if (window.visualViewport) visualViewport.addEventListener('resize', resize);
 function openWorldFlight(dt, cmd) {
   const p = G.player, cr = p.cruise;
   G.autopilot = false;
+  if (G.autoCruiseT > 0) { G.autoCruiseT -= dt; if (G.autoCruiseT <= 0 && cr.state === 'off' && G.nav) cr.toggle(combat); }
   if (G.nav) G.nav = resolveNav(G.nav);
   if (cr.state === 'on' || cr.state === 'spool') {
     cr.climb = cmd.lift * 250;
@@ -605,7 +684,7 @@ function step(dt) {
   player.update(dt, playing ? cmd : IDLE);
   rig.update(dt, input.consumeLook(), player);
   updateLock(dt);
-  rig.computeAim(player.team, combat.ships, G.lock, G.lock ? G.lead : null);
+  rig.computeAim((s) => combat.hostile(s, player), combat.ships, G.lock, G.lock ? G.lead : null);
   G.assisted = rig.assisted;
   if (state !== 'menu') {
     for (const s of combat.ships) if (s.ai && s.alive) s.update(dt, s.ai.update(dt));
@@ -618,13 +697,16 @@ function step(dt) {
       G.encounters.update(dt);
       G.wingmen.update();
       G.campaign.update(dt, { sector: world.def.id, player, spawnShip });
+      battles.update(dt);
+      galaxyTick(dt);
     }
     updateAction(dt, raw);
   }
   G.incoming = combat.incomingMissiles(player, 2500);
-  G.missionText = G.mode === 'open' ? G.campaign.text() : '';
+  G.missionText = G.mode === 'open' ? (contracts.ticker(world.def.id) || G.campaign.text()) : '';
   G.wingText = G.mode === 'open' ? G.wingmen.statusText() : '';
-  G.modeText = G.mode === 'open' ? `${world.def.name.toUpperCase()} ${'⚠'.repeat(world.def.danger)}` : G.director.statusText;
+  const own = politics.owner(world.def.id);
+  G.modeText = G.mode === 'open' ? `${world.def.name.toUpperCase()} · ${own ? POWERS[own].short : 'FREE'} ${'⚠'.repeat(world.def.danger)}` : G.director.statusText;
   saveT += dt; if (saveT > 15 && G.mode === 'open' && state === 'play') { saveT = 0; persist(); }
 }
 
@@ -653,12 +735,14 @@ function frame() {
     const mt = G.campaign.target(world);
     if (mt && mt.kind === 'mission') markerList.push({ pos: mt.pos, name: `◆ ${mt.name}`, cls: 'mis', offscreen: true, nav: G.nav && G.nav.id === 'mission' });
   }
+  if (G.mode === 'open') { const bm = battles.marker(); if (bm) markerList.push(bm); }
   if (G.mode === 'open') for (const m of G.encounters.markers()) { m.nav = G.nav && G.nav.id === m.enc.id; markerList.push(m); }
   for (const s of combat.ships) {
     if (!s.alive || s === player) continue;
-    const hostile = s.team !== player.team;
+    const hostile = combat.hostile(s, player); s.hostileToPlayer = hostile;
+    if (!hostile && s.side !== 'player' && s.pos.distanceTo(player.pos) > 6000 && !s.battle) continue;
     if (!hostile && s.pos.distanceTo(player.pos) > 6000) continue;
-    markerList.push({ pos: s.pos, name: s.elite ? s.name : hostile ? s.bp.short : s.name, cls: hostile ? 'tgt' : 'ally', offscreen: hostile, lock: s === G.lock, ship: s });
+    markerList.push({ pos: s.pos, name: s.elite ? s.name : hostile ? s.bp.short : s.name, cls: hostile ? 'tgt' : s.side === 'player' || (politics.player.f && s.side === politics.player.f) ? 'ally' : 'neu', offscreen: hostile, lock: s === G.lock, ship: s });
   }
   hud.updateMarkers(camera, markerList);
   hud.updateLead(camera, G.lead, !!G.lock && player.alive && !player.cruise.engaged);
@@ -678,7 +762,7 @@ placePlayer(save.dock && save.dock.sector === world.def.id ? world.poi(save.dock
 buildClassPicker();
 window.__aegisBooted = true;
 window.__aegis = G;
-Object.assign(G, { useModule, startRun, setNav, toggleCruise, cycleNav, startJump, dock, drydock, refit });
+Object.assign(G, { useModule, startRun, setNav, toggleCruise, cycleNav, startJump, dock, drydock, refit, plotRoute, galaxyTick: () => { politicsT = 99; galaxyTick(0); } });
 /** Test hook: advance the simulation without rendering. */
 window.__aegisSim = (seconds, dt = 1 / 30) => { for (let t = 0; t < seconds; t += dt) { step(dt); fx.update(dt); vfx.update(dt, camera, renderer); } };
 const engage = btn('engage');

@@ -135,9 +135,9 @@
 <div id="overlay" class="ovl">
   <div class="card panel">
     <h1>AEGIS PROTOCOL</h1>
-    <h2>MILESTONE 6 · CHOOSE YOUR WARSHIP AND MODE</h2>
+    <h2>MILESTONE 7 · CHOOSE YOUR WARSHIP AND MODE</h2>
     <div id="modeRow">
-      <button class="mode sel" data-mode="open"><b>OPEN WORLD</b><span id="modeOpenSub">Explore four sectors, take on encounters, earn credits.</span></button>
+      <button class="mode sel" data-mode="open"><b>OPEN WORLD</b><span id="modeOpenSub">505 real star systems, rival powers, wars and contracts.</span></button>
       <button class="mode" data-mode="survival"><b>WAVE SURVIVAL</b><span>Hold the line against endless Red Talon waves.</span></button>
     </div>
     <button id="gfxBtn" class="gfx">GRAPHICS: HIGH ▸</button>
@@ -197,8 +197,8 @@
 </div>
 <div id="mapOverlay" class="ovl" style="display:none">
   <div class="card panel mapCard">
-    <div class="mapHead"><b>SECTOR MAP</b><span id="mapInfo"></span><button id="mapClose">CLOSE</button></div>
-    <canvas id="mapCanvas"></canvas>
+    <div class="mapHead"><div id="mapTabs"><button data-tab="sector" class="sel">SECTOR</button><button data-tab="galaxy">GALAXY</button><button data-tab="powers">POWERS</button></div><span id="mapInfo"></span><button id="mapClose">CLOSE</button></div>
+    <div class="mapBody"><canvas id="mapCanvas"></canvas><div id="mapSide" style="display:none"></div><div id="powersView" style="display:none"></div></div>
   </div>
 </div>
 <div id="err"></div>

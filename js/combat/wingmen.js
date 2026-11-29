@@ -69,7 +69,7 @@ export class WingmanManager {
     if (this.orders === 'focus') { const l = this.getLock(); if (l && l.alive) return l; }
     let best = null, bd = 3500 * 3500;
     for (const s of this.combat.ships) {
-      if (!s.alive || s.team === ai.ship.team || s.mods.cloaked) continue;
+      if (!s.alive || !this.combat.hostile(s, ai.ship) || s.mods.cloaked) continue;
       const d = s.pos.distanceToSquared(p.pos); if (d < bd) { bd = d; best = s; }
     }
     return best;

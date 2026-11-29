@@ -24,3 +24,18 @@ export const FACTIONS = {
     shield: [0.5, 0.5, 0.5], lights: [0x000000],
   },
 };
+
+/* Ship palettes for every galactic power, derived from its colour (aegis/talon keep their hand-tuned look). */
+import { POWERS } from './powers.js';
+function hexToRgb01(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+for (const [id, p] of Object.entries(POWERS)) {
+  if (FACTIONS[id]) continue;
+  const c = hexToRgb01(p.color), hx = parseInt(p.color.slice(1), 16);
+  const mix = (k, t) => c.map((v) => Math.min(1, v * t + k * (1 - t)));
+  FACTIONS[id] = {
+    name: p.name,
+    hull: 0x8e939a, armor: 0x3c4046, accent: hx, accentEmissive: 0x000000,
+    window: 0xffe8c0, glow: hx, engine: mix(0.9, 0.6), engineBurn: mix(1, 0.35),
+    shield: c, lights: [0xff3030, 0x30ff60, hx, 0xffffff],
+  };
+}

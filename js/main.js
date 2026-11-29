@@ -421,8 +421,8 @@ function enterSurface(planet, opts = {}) {
   G.player.reset(new THREE.Vector3(0, 0, 0), 0);
   G.player.inTransit = true;
   G.entry = new EntrySequence({
-    mode: 'entry', kind, player: G.player, target: new THREE.Vector3(info.site.x, 0, info.site.z),
-    groundAt: (x, z) => world.groundAt(x, z), fx, rig, hud,
+    mode: 'entry', kind, player: G.player, target: info.center.clone(),
+    groundAt: (x, z) => world.groundAt(x, z), sphereY: (x, z, a) => world.sphereY(x, z, a), fx, rig, hud,
     onDone: () => {
       G.entry = null; G.player.inTransit = false; pipeline.setHeat(0);
       const p = G.player; p.physics.vel.copy(p.fwd).multiplyScalar(p.bp.flight.maxSpeed * 0.8); p.physics.throttle = 0.6;
@@ -431,14 +431,14 @@ function enterSurface(planet, opts = {}) {
     },
   });
   rig.snapTo(G.player.pos); rig.yaw = G.player.physics.yaw;
-  hud.banner('ENTRY INTERFACE', `${planet.name.toUpperCase()} · ${kind === 'airless' ? 'POWERED DESCENT' : info.weatherName}`, 4);
+  hud.banner('ENTRY INTERFACE', `${planet.name.toUpperCase()} · ⌀ ${Math.round(info.radiusKm * 2).toLocaleString()} KM · ${kind === 'airless' ? 'POWERED DESCENT' : info.weatherName}`, 4);
 }
 /** Climb out under power, then jump back to the system map. */
 function startAscent() {
   const planet = G.surface.planet;
   G.player.inTransit = true; G.lock = null;
   G.entry = new EntrySequence({
-    mode: 'ascent', kind: 'ascent', player: G.player, groundAt: (x, z) => world.groundAt(x, z), fx, rig, hud,
+    mode: 'ascent', kind: 'ascent', player: G.player, groundAt: (x, z) => world.groundAt(x, z), sphereY: (x, z, a) => world.sphereY(x, z, a), fx, rig, hud,
     onDone: () => { G.entry = null; G.player.inTransit = false; pipeline.setHeat(0); startTransit('orbit', planet); },
   });
   hud.banner('ASCENT', 'MAIN ENGINES AT FULL POWER', 3);
@@ -746,11 +746,6 @@ function openWorldFlight(dt, cmd) {
     if (cr.state === 'on' && !G.surface && G.encounters.maybeInterdict(dt)) cr.drop('interdicted');
   }
   if (G.surface) {
-    const d = Math.hypot(p.pos.x, p.pos.z);
-    if (d > SURF.play) {
-      nag('EDGE OF THE OPERATIONS AREA · TURN BACK OR CLIMB TO ORBIT');
-      p.physics.vel.x -= (p.pos.x / d) * 40 * dt; p.physics.vel.z -= (p.pos.z / d) * 40 * dt;
-    }
     if (G.agl < p.boundR * 0.8 + 60 && p.physics.vel.y < -4) nag('PULL UP · TERRAIN');
     return;
   }
@@ -794,6 +789,7 @@ function stepEntry(dt, raw) {
   if (raw.act && !actWas) E.warp = E.warp === 1 ? 4 : 1;
   actWas = raw.act;
   E.update(dt, raw);
+  checkRebase();
   p.updateFx(dt);
   rig.update(dt, input.consumeLook(), p);
   keepCameraAboveGround();
@@ -804,6 +800,25 @@ function stepEntry(dt, raw) {
   G.missionText = `${E.mode === 'ascent' ? '▲' : '▼'} ${T.phase}`;
   G.modeText = `${G.surface.planet.name.toUpperCase()} · ${E.mode === 'ascent' ? 'ASCENT' : 'ENTRY'}`;
   G.incoming = 0;
+}
+/** True-scale planets: re-centre the world under the player when they travel far from the frame origin. */
+function checkRebase() {
+  const p = G.player;
+  const T = world.rebase(p.pos.x, p.pos.z);
+  if (!T) return;
+  const waypoints = new Set(), f = new THREE.Vector3();
+  for (const s of combat.ships) {
+    T.point(s.pos); T.dir(s.vel);
+    f.set(-Math.sin(s.physics.yaw), 0, -Math.cos(s.physics.yaw)); T.dir(f); s.physics.yaw = Math.atan2(-f.x, -f.z);
+    s.model.root.updateMatrixWorld(true); s.updateHitSpheres();
+    if (s.ai && s.ai.waypoints) waypoints.add(s.ai.waypoints);
+  }
+  const seen = new Set();
+  for (const list of waypoints) for (const v of list) if (!seen.has(v)) { seen.add(v); T.point(v); }
+  combat.clearProjectiles(); fx.clear();
+  if (G.surface && G.surface.director.rebase) G.surface.director.rebase(T);
+  if (G.entry) G.entry.rebase(T);
+  rig.snapTo(p.pos);
 }
 function keepCameraAboveGround() {
   if (!world.terrain) return;
@@ -836,6 +851,7 @@ function step(dt) {
     combat.update(dt);
     combat.endFrame();
     world.collide(combat.ships, combat, dt);
+    checkRebase();
     combat.sweep();
     if (G.mode === 'survival') G.director.update(dt);
     else if (player.alive && G.surface) {

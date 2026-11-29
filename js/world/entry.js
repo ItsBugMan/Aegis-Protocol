@@ -90,12 +90,11 @@ export class EntrySequence {
     if (o.mode === 'entry') {
       this.heading = Math.random() * Math.PI * 2;                                   // approach bearing
       const dir = new THREE.Vector3(-Math.sin(this.heading), 0, -Math.cos(this.heading));
-      // ground track: the real downrange is >1000 km; it's compressed to fit the mapped region (speeds shown stay true)
-      this.track = Math.min(1, 200000 / D);
-      this.start = o.target.clone().addScaledVector(dir, -D * this.track * 0.98);
-      ph.pos.set(this.start.x, this.P.keys[0][1] * KM, this.start.z);
+      // the full real downrange (over 1000 km on Earth) is flown; the planet is mapped at true scale
+      this.start = o.target.clone().addScaledVector(dir, -D * 0.985);
+      ph.pos.set(this.start.x, this.sphereY(this.start.x, this.start.z, this.P.keys[0][1] * KM), this.start.z);
     } else {
-      this.heading = ph.yaw; this.start = ph.pos.clone(); this.track = Math.min(1, 150000 / D);
+      this.heading = ph.yaw; this.start = ph.pos.clone();
     }
     ph.yaw = this.heading;
     this.ground0 = 0;
@@ -137,8 +136,8 @@ export class EntrySequence {
     this.crossrange = clamp(this.crossrange + bank * 0.02 * sdt, -0.5, 0.5);
     this.heading += bank * 0.012 * sdt;
     const dir = new THREE.Vector3(-Math.sin(this.heading), 0, -Math.cos(this.heading));
-    this.pos.addScaledVector(dir, speed * sdt * (this.track || 1));
-    let alt = sample(P.keys, s, 1) * KM;
+    this.pos.addScaledVector(dir, speed * sdt);
+    let alt = this.sphereY(this.pos.x, this.pos.z, sample(P.keys, s, 1) * KM);   // altitude above the true sphere, in the local frame
     const g = this.groundAt(this.pos.x, this.pos.z);
     // blend the last stretch onto the local terrain (arrive ~1400 u above the ground, or start from it on ascent)
     if (this.mode === 'entry') alt = Math.max(alt, g + 1400 * (s > 0.85 ? 1 : 0.6));
@@ -193,6 +192,11 @@ export class EntrySequence {
     once('clouds', this.mode === 'entry' && s > 0.93, () => this.hud.toast('BREAKING THROUGH THE CLOUD DECK', 2));
     if (s >= 1) { this.finish(); return true; }
     return false;
+  }
+  /** Floating-origin shift (see SectorWorld.rebase). */
+  rebase(T) {
+    T.point(this.pos); if (this.target) T.point(this.target); T.point(this.start);
+    const f = new THREE.Vector3(-Math.sin(this.heading), 0, -Math.cos(this.heading)); T.dir(f); this.heading = Math.atan2(-f.x, -f.z);
   }
   /** Telemetry for the HUD. */
   telemetry() {

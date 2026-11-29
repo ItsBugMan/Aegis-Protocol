@@ -153,7 +153,19 @@ Regenerate the star data with `python3 tools/build_galaxy.py hygdata_v41.csv ope
 
 Rocky, Earth-like, lava and small ice worlds can be fought over; gas giants and large ice giants cannot.
 Fly close to one and press **DESCEND** (H) to drop through the atmosphere onto a procedurally generated
-surface. The terrain is about 40 km across and depends on the world type:
+surface. Planets are mapped at **true scale**:
+
+- **Real size.** Earth is a full 6,371 km-radius globe and Mars is 3,390 km. Other worlds take catalogue
+  values or estimates from their mass and type.
+- **No edges.** The surface is one continuous sphere with real curvature and true horizons, and you can fly
+  all the way around it.
+- **Detail around you.** Terrain is drawn as GPU clipmap rings: concentric rings of mesh that stay detailed
+  near you and coarsen out to the horizon. Heights come from the same seeded function the game uses for
+  collisions.
+- **Floating origin.** As you travel, the world quietly re-centres under you by rotating about the planet's
+  centre, so precision holds anywhere on the globe.
+
+The surface type depends on the world:
 
 - **Earth-like:** oceans, beaches, forests and snowcaps.
 - **Dusty:** orange skies and canyons.
@@ -192,7 +204,7 @@ to leave.
 ### Entry and ascent
 
 Descending is flown in real time on a realistic corridor. It runs from the entry interface at about 120 km
-down to about 11 km. Entries last about 6–7 minutes; Mars-like worlds take longest.
+down to about 11 km, covering the full real downrange of more than 1,400 km on Earth. Entries last about 6–7 minutes; Mars-like worlds take longest.
 
 1. **High-altitude glide.** Orbital speed bleeds off slowly.
 2. **Peak heating, 70–45 km.** A plasma sheath and a luminous wake form around the hull, hot debris sheds

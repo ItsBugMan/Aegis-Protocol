@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { POWERS, POWER_IDS, isPirate } from '../config/powers.js';
-import { SURF } from './terrain.js';
 
 const rr = (a, b) => a + (b - a) * Math.random();
 
@@ -20,7 +19,8 @@ export class SurfaceDirector {
   setup(planet, colony, outpost, info) {
     const A = this.api, P = A.politics;
     this.planet = planet; this.colony = colony; this.info = info;
-    const site = info.site, c = new THREE.Vector3(site.x, site.h ?? 0, site.z);
+    const site = info.site;
+    const c = info.center ? info.center.clone() : new THREE.Vector3(info.site.x, info.site.h ?? 0, info.site.z);
     this.center = c;
     const fac = colony ? colony.faction : outpost ? outpost.faction : null;
     this.faction = fac;
@@ -126,6 +126,6 @@ export class SurfaceDirector {
     }
     return `${this.planet.name.toUpperCase()} · SURFACE`;
   }
-  /** Map edge: steer the player back inside. Returns true when outside. */
-  static edge(p) { return Math.hypot(p.pos.x, p.pos.z) > SURF.play; }
+  /** Floating-origin shift. */
+  rebase(T) { T.point(this.center); }
 }

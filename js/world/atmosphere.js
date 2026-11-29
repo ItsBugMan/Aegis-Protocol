@@ -16,6 +16,8 @@ export const ATMO = {
   wind: { value: new THREE.Vector2(30, 12) }, flash: { value: 0 },
   curve: { value: 0 },          // planet curvature drop per unit² of horizontal distance (1 / 2R); 0 in space
 };
+/** Meshes are placed on the true sphere now, so the old vertex curvature shortcut stays off. */
+const MESH_CURVE = { value: 0 };
 /** Visual planet radius for horizon curvature (stylised: the horizon drops away visibly from high altitude). */
 export const CURVE_R = 300000;
 
@@ -48,7 +50,7 @@ export function applyAtmo(mat) {
   const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    Object.assign(sh.uniforms, { atmoCurve: ATMO.curve, atmoOn: ATMO.on, atmoFog: ATMO.fog, atmoSun: ATMO.sun, atmoSunCol: ATMO.sunCol, atmoDensity: ATMO.density, atmoFall: ATMO.fall, atmoBase: ATMO.base, atmoFlash: ATMO.flash });
+    Object.assign(sh.uniforms, { atmoCurve: MESH_CURVE, atmoOn: ATMO.on, atmoFog: ATMO.fog, atmoSun: ATMO.sun, atmoSunCol: ATMO.sunCol, atmoDensity: ATMO.density, atmoFall: ATMO.fall, atmoBase: ATMO.base, atmoFlash: ATMO.flash });
     sh.vertexShader = 'varying vec3 vAtmoW;\nuniform float atmoCurve;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_W);
     sh.fragmentShader = FOG_PARS + '\n' + sh.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = applyAtmo(gl_FragColor.rgb, vAtmoW);');
   };

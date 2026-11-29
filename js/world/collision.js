@@ -31,6 +31,15 @@ export class CollisionWorld {
     this.bodies.push(body); this.refresh(body);
     return body;
   }
+  /** Move every static rock (fn mutates the centre in place) and rebuild the spatial hash. */
+  transformRocks(fn) {
+    this.grid = new Map();
+    for (const s of this.rocks) {
+      fn(s.c);
+      const ix = Math.floor(s.c.x / CELL), iy = Math.floor(s.c.y / CELL), iz = Math.floor(s.c.z / CELL);
+      const k = key(ix, iy, iz); let b = this.grid.get(k); if (!b) this.grid.set(k, (b = [])); b.push(s);
+    }
+  }
   removeBody(body) { const i = this.bodies.indexOf(body); if (i >= 0) this.bodies.splice(i, 1); }
   refresh(b) {
     b.obj.updateMatrixWorld(true);

@@ -6,7 +6,8 @@ import { buildPlanet } from './planets.js';
 import { STATION_BUILDERS, buildJumpGate, updateGateShaders } from './structures.js';
 import { CollisionWorld } from './collision.js';
 import { Terrain, surfaceProfile, SURF } from './terrain.js';
-import { Atmosphere, pickWeather, WEATHER } from './atmosphere.js';
+import { Atmosphere, pickWeather, WEATHER, ATMO } from './atmosphere.js';
+import { PlanetTerrain } from './planetTerrain.js';
 import { buildColony } from './colony.js';
 import { Q } from '../core/quality.js';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
@@ -237,7 +238,7 @@ export class SectorWorld {
   unload() {
     if (this.terrain) { this.terrain.dispose(); this.terrain = null; }
     if (this.atmo) { this.atmo.dispose(); this.atmo = null; }
-    this.surface = null; this.scene.fog = null; this.stars.visible = true; this.collision.ground = null;
+    this.surface = null; this.planetRoot = null; this.scene.fog = null; this.stars.visible = true; this.collision.ground = null;
     if (!this.content) return;
     this.scene.remove(this.content);
     const seen = new Set();
@@ -270,8 +271,11 @@ export class SectorWorld {
     const settled = opts.colony || opts.outpost;
     const size = opts.colony ? opts.colony.size : 1;
     const site = { x: (R() - 0.5) * 5000, z: (R() - 0.5) * 5000 - 1500, r: settled ? 700 + size * 420 : 800 };
-    const terrain = this.terrain = new Terrain(p, seed, settled ? [site] : []);
+    const terrain = this.terrain = new PlanetTerrain(p, seed, settled ? site : null, this.renderer);
+    if (!settled) site.h = terrain.heightAt(site.x, site.z);
     content.add(terrain.group);
+    // everything fixed to the ground (cities, pads) hangs off planetRoot, which follows the floating origin
+    const planetRoot = this.planetRoot = new THREE.Group(); planetRoot.matrixAutoUpdate = false; content.add(planetRoot);
     const heightAt = (x, z) => terrain.heightAt(x, z);
     this.collision.ground = heightAt;
     // sun, sky, haze, clouds and weather
@@ -284,6 +288,7 @@ export class SectorWorld {
     this.sunCore.visible = this.sunHalo.visible = !prof.atmo;     // the sky shader draws its own sun
     const weather = opts.weather || (prof.atmo ? pickWeather(prof.kind) : 'none');
     this.atmo = new Atmosphere(this.scene, prof.atmo ? prof.kind : 'airless', weather, { sun: this.sun, hemi: this.hemi, fill: this.fill }, SUN_DIR, seed);
+    ATMO.curve.value = 1 / (2 * terrain.R);      // true horizon for sky, clouds and stars
     let sky;
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envScene = this.atmo.envScene();
@@ -301,17 +306,37 @@ export class SectorWorld {
     if (settled) {
       const colony = opts.colony || { faction: opts.outpost.faction, name: `${p.name.replace(/ \(uncharted\)/, '')} Outpost`, size: 1, pirate: true };
       const c = buildColony({ colony, prof, site, heightAt, collision: this.collision, seed });
-      content.add(c.group); this.pois.push(...c.pois); spots = c.batterySpots; this.updaters.push(c.update);
+      planetRoot.add(c.group); this.pois.push(...c.pois); spots = c.batterySpots; this.updaters.push(c.update);
     }
-    this.updaters.push((dt, t) => terrain.update(dt, t));
     this.scene.add(content);
-    this.surface = { planet: p, prof, site, weather, weatherName: WEATHER[weather].name };
+    const center = new THREE.Vector3(site.x, site.h, site.z);
+    this.surface = { planet: p, prof, site, center, spots, weather, weatherName: WEATHER[weather].name, radiusKm: terrain.R / 125 };
     // entry: come in low over the horizon, heading for the settlement
     const a = R() * Math.PI * 2, ex = site.x + Math.cos(a) * 4800, ez = site.z + Math.sin(a) * 4800;
     const entry = { pos: new THREE.Vector3(ex, heightAt(ex, ez) + 1400, ez), yaw: Math.atan2(-(site.x - ex), -(site.z - ez)) };
-    return { site, batterySpots: spots, entry, prof, weather, weatherName: WEATHER[weather].name };
+    return { site, center, batterySpots: spots, entry, prof, weather, weatherName: WEATHER[weather].name, radiusKm: terrain.R / 125 };
   }
   groundAt(x, z) { return this.terrain ? this.terrain.heightAt(x, z) : -Infinity; }
+  /** Local-frame Y at altitude `alt` above the planet's mean radius (true curvature). */
+  sphereY(x, z, alt) { return this.terrain ? this.terrain.sphereY(x, z, alt) : alt; }
+  /**
+   * Floating origin on a true-scale planet: when (x, z) is far from the frame origin, rotate the world about
+   * the planet's centre so the origin sits under (x, z) again. Moves everything this world owns; returns a
+   * transform { point(v), dir(v) } for the caller's objects, or null if nothing happened.
+   */
+  rebase(x, z, threshold = 6000) {
+    if (!this.terrain || Math.hypot(x, z) < threshold) return null;
+    const { q, C } = this.terrain.rebase(x, z);
+    const T = { q, C, point: (v) => v.add(C).applyQuaternion(q).sub(C), dir: (v) => v.applyQuaternion(q) };
+    const M = new THREE.Matrix4().makeTranslation(-C.x, -C.y, -C.z).multiply(new THREE.Matrix4().makeRotationFromQuaternion(q)).multiply(new THREE.Matrix4().makeTranslation(C.x, C.y, C.z));
+    this.planetRoot.matrix.premultiply(M); this.planetRoot.matrixWorldNeedsUpdate = true;
+    const seen = new Set();
+    const pt = (v) => { if (v && !seen.has(v)) { seen.add(v); T.point(v); } };
+    for (const poi of this.pois) pt(poi.pos);
+    this.collision.transformRocks(pt);
+    if (this.surface) { pt(this.surface.center); for (const v of this.surface.spots) pt(v); }
+    return T;
+  }
   gateTo(id) { return this.pois.find((p) => p.kind === 'gate' && p.to === id); }
   poi(id) { return this.pois.find((p) => p.id === id); }
 
@@ -351,8 +376,6 @@ export class SectorWorld {
             if (-vn > 9) combat.applyHit(s, Math.min(900, -vn * 8), _v2.set(h.c.x, g, h.c.z), null, 'ram');
           }
         }
-        const lim = SURF.play + 2500, d = Math.hypot(s.pos.x, s.pos.z);   // hard edge of the playable area
-        if (d > lim && !s.inTransit) { s.pos.x *= lim / d; s.pos.z *= lim / d; }
       }
       for (const p of this.pois) {
         if (p.kind !== 'planet') continue;
@@ -364,12 +387,13 @@ export class SectorWorld {
   setPixelRatio(pr) { this.starMat.uniforms.uPR.value = pr; this.dustUniforms.uPR.value = pr; }
   update(dt, cam, shipVel, cruising = false) {
     this.t += dt;
+    if (this.terrain) this.terrain.update(cam, this.t);
     if (this.atmo) this.atmo.update(dt, this.t, cam, this.terrain ? (x, z) => this.terrain.heightAt(x, z) : null);
     if (this.atmo && this.atmo.sky) {   // stars come out as you climb out of the atmosphere
       const k = Math.min(1, Math.max(0, (cam.position.y - 3000) / 8000));
       this.starMat.uniforms.uAlpha.value = k; this.stars.visible = k > 0.01;
-      this.starMat.uniforms.uDip.value = -Math.sqrt(4 * Math.max(0, cam.position.y) / (2 * 300000));
-    } else { this.starMat.uniforms.uAlpha.value = 1; this.starMat.uniforms.uDip.value = this.terrain ? -Math.sqrt(4 * Math.max(0, cam.position.y) / (2 * 300000)) : -2; }
+      this.starMat.uniforms.uDip.value = -Math.sqrt(2 * Math.max(0, cam.position.y) / this.terrain.R);
+    } else { this.starMat.uniforms.uAlpha.value = 1; this.starMat.uniforms.uDip.value = this.terrain ? -Math.sqrt(2 * Math.max(0, cam.position.y) / this.terrain.R) : -2; }
     this.stars.position.copy(cam.position);
     this.sunCore.position.copy(cam.position).addScaledVector(SUN_DIR, 70000);
     this.sunHalo.position.copy(this.sunCore.position);

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { clamp, lerp, mulberry32, canvasTex } from '../core/utils.js';
-import { makeNoise } from '../core/noise.js';
-import { QUALITY_ID } from '../core/quality.js';
+import { makeNoise, makeTileNoise } from '../core/noise.js';
+import { groundTextures } from './groundTextures.js';
+import { ATMO, GLSL_NOISE, applyAtmo } from './atmosphere.js';
+import { Q, QUALITY_ID } from '../core/quality.js';
 
 /*
  * Planet surfaces: a seeded heightfield per planet, rendered as a detailed inner grid plus a
@@ -70,42 +72,94 @@ export function makeHeight(p, seed, sites = []) {
   };
 }
 
-/** Vertex colour by height, slope and a little noise. */
-function colorFn(kind, sea, N) {
-  const c = new THREE.Color(), a = new THREE.Color(), b = new THREE.Color();
-  const P = {
-    terran: { sand: hex(0xc8b58a), grass: hex(0x4e7a34), forest: hex(0x2f4f24), rock: hex(0x6e675e), snow: hex(0xf2f5f8) },
-    ice: { lo: hex(0xdde9f2), hi: hex(0xf7fbff), rock: hex(0x6d7f92), blue: hex(0x9cc3e2) },
-    lava: { lo: hex(0x2a1712), hi: hex(0x1a1414), rock: hex(0x3d2a22), hot: hex(0x8a2a0e) },
-    dust: { lo: hex(0xa0603c), hi: hex(0xc9905e), rock: hex(0x6e4430), pale: hex(0xd8b48a) },
-    rock: { lo: hex(0x5c5a56), hi: hex(0x8a8781), rock: hex(0x44423f), pale: hex(0xa8a49c) },
-    airless: { lo: hex(0x4e4b48), hi: hex(0x8d8984), rock: hex(0x3a3836), pale: hex(0xb0aca6) },
-  }[kind];
+/**
+ * Per-vertex splat weights: r = secondary layer (sand / ice / hot crust / gravel), g = high layer
+ * (snow / packed snow / dust), b = macro brightness. Cliff rock is chosen per pixel from the slope.
+ */
+function weightFn(kind, sea, N) {
+  const c = new THREE.Color();
   return (h, slope, x, z) => {
-    const n = N.n2(x / 900, z / 900) * 0.5 + N.n2(x / 210, z / 210) * 0.25;
-    if (kind === 'terran') {
-      if (h < sea + 35) c.copy(P.sand);
-      else { a.copy(P.grass).lerp(P.forest, clamp(0.5 + n, 0, 1)); c.copy(a).lerp(P.rock, smooth(500, 1000, h + n * 200)); }
-      c.lerp(P.rock, smooth(0.35, 0.7, slope)); c.lerp(P.snow, smooth(1250, 1500, h + n * 150) * (1 - smooth(0.6, 0.9, slope)));
-    } else if (kind === 'ice') {
-      c.copy(P.lo).lerp(P.hi, smooth(-100, 900, h)); c.lerp(P.blue, clamp(0.3 + n, 0, 0.6)); c.lerp(P.rock, smooth(0.45, 0.8, slope));
-    } else if (kind === 'lava') {
-      c.copy(P.lo).lerp(P.hi, smooth(0, 800, h)); c.lerp(P.rock, smooth(0.3, 0.7, slope)); c.lerp(P.hot, smooth(sea + 160, sea + 10, h));
-    } else {
-      c.copy(P.lo).lerp(P.hi, clamp(smooth(-500, 900, h) + n * 0.4, 0, 1)); c.lerp(P.rock, smooth(0.4, 0.8, slope)); c.lerp(P.pale, clamp(n - 0.15, 0, 0.4));
-    }
-    b.setRGB(1 + n * 0.12, 1 + n * 0.12, 1 + n * 0.12); return c.multiply(b);
+    const n = N.n2(x / 900, z / 900) * 0.5 + N.n2(x / 210, z / 210) * 0.25, m = N.n2(x / 4000, z / 4000);
+    let w1 = 0, w3 = 0;
+    if (kind === 'terran') { w1 = Math.max(smooth(sea + 70, sea + 20, h), clamp((n - 0.3) * 2, 0, 0.5)); w3 = smooth(1250, 1500, h + n * 150) * (1 - smooth(0.6, 0.9, slope)); }
+    else if (kind === 'ice') { w1 = Math.max(clamp(0.15 + n, 0, 0.7), smooth(sea + 120, sea + 20, h)); w3 = smooth(300, 900, h + n * 200); }
+    else if (kind === 'lava') { w1 = smooth(sea + 170, sea + 15, h); w3 = clamp((n - 0.15) * 1.5, 0, 0.6) * smooth(200, 700, h); }
+    else if (kind === 'dust') { w1 = clamp(0.5 + n * 1.5 - 0.3, 0, 0.8); w3 = smooth(300, 900, h + n * 300) * 0.8; }
+    else { w1 = clamp(0.4 + n * 1.4, 0, 0.8); w3 = clamp(n - 0.1, 0, 0.5) + smooth(400, 1000, h) * 0.3; }
+    return c.setRGB(clamp(w1, 0, 1), clamp(w3, 0, 1), clamp(0.5 + m * 0.6 + n * 0.25, 0, 1));
   };
 }
+const SPLAT = {   // slope band for cliffs, roughness [flat, secondary, high, rock], emissive glow of the secondary layer
+  terran: { slope: [0.33, 0.58], rough: [0.92, 0.95, 0.55, 0.85], hot: 0 },
+  ice: { slope: [0.42, 0.72], rough: [0.6, 0.18, 0.5, 0.8], hot: 0 },
+  lava: { slope: [0.3, 0.6], rough: [0.8, 0.7, 0.9, 0.9], hot: 1 },
+  dust: { slope: [0.38, 0.66], rough: [0.95, 0.95, 0.95, 0.88], hot: 0 },
+  rock: { slope: [0.4, 0.72], rough: [0.95, 0.95, 0.95, 0.88], hot: 0 },
+  airless: { slope: [0.4, 0.72], rough: [0.97, 0.97, 0.97, 0.9], hot: 0 },
+};
+/** Layered ground material: two-scale anti-tiling, triplanar cliffs, detail normals, cloud shadows. */
+function splatMaterial(kind, T) {
+  const cfg = SPLAT[kind] || SPLAT.rock, hq = Q.splat > 1;
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  const uni = {
+    tL0: { value: T.layers[0] }, tL1: { value: T.layers[1] }, tL2: { value: T.layers[2] }, tL3: { value: T.layers[3] }, tNF: { value: T.nFlat }, tNR: { value: T.nRock },
+    uSlope: { value: new THREE.Vector2(...cfg.slope) }, uRough: { value: new THREE.Vector4(...cfg.rough) }, uHot: { value: cfg.hot },
+    uCloudShadow: { value: kind === 'airless' ? 0 : 0.42 }, uTime: ATMO.time, uWind: ATMO.wind, uCover: ATMO.cover,
+  };
+  mat.userData.splat = uni;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uni);
+    sh.vertexShader = 'varying vec3 vTerrW; varying vec3 vTerrN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>',
+      '#include <worldpos_vertex>\nvTerrW = (modelMatrix * vec4(transformed, 1.0)).xyz; vTerrN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = `uniform sampler2D tL0, tL1, tL2, tL3, tNF, tNR; uniform vec2 uSlope, uWind; uniform vec4 uRough; uniform float uHot, uCloudShadow, uTime, uCover;
+      varying vec3 vTerrW; varying vec3 vTerrN;
+      ${GLSL_NOISE}
+      vec3 tri(sampler2D t, vec3 p, vec3 bw, float s) { return texture2D(t, p.zy / s).rgb * bw.x + texture2D(t, p.xz / s).rgb * bw.y + texture2D(t, p.xy / s).rgb * bw.z; }
+      ` + sh.fragmentShader
+      .replace('#include <map_fragment>', `
+        vec3 wp = vTerrW, wn = normalize(vTerrN);
+        vec3 bw = pow(abs(wn), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
+        vec2 uvA = wp.xz / 110.0, uvB = wp.xz / 820.0;
+        ${hq ? `vec3 c0 = mix(texture2D(tL0, uvA).rgb, texture2D(tL0, uvB).rgb, 0.4);
+        vec3 c1 = mix(texture2D(tL1, uvA * 1.3).rgb, texture2D(tL1, uvB).rgb, 0.4);
+        vec3 c3 = mix(texture2D(tL3, uvA).rgb, texture2D(tL3, uvB * 0.8).rgb, 0.4);
+        vec3 c2 = mix(tri(tL2, wp, bw, 260.0), tri(tL2, wp, bw, 1500.0), 0.35);` : `vec3 c0 = texture2D(tL0, uvA).rgb, c1 = texture2D(tL1, uvA).rgb, c3 = texture2D(tL3, uvA).rgb, c2 = texture2D(tL2, wp.xz / 260.0).rgb;`}
+        float macro = texture2D(tL0, wp.xz / 9000.0).g;
+        float w1 = vColor.r, w3 = vColor.g;
+        float w2 = smoothstep(uSlope.x, uSlope.y, 1.0 - wn.y + (macro - 0.4) * 0.12);
+        vec3 col = mix(mix(c0, c1, w1), c3, w3);
+        col = mix(col, c2, w2);
+        col *= mix(0.72, 1.18, vColor.b);
+        float cs = uCloudShadow * smoothstep(1.0 - uCover - 0.05, 1.0 - uCover + 0.3, aFbm(wp.xz / 7000.0 + uWind * uTime * 0.00014, 4));
+        col *= 1.0 - cs;
+        diffuseColor.rgb *= col;
+        vec3 tW = vec3(w1, w2, w3);
+        vec3 hotCol = c1;`)
+      .replace('#include <color_fragment>', '')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(uRough.x, uRough.y, tW.x), uRough.z, tW.z), uRough.w, tW.y);')
+      .replace('#include <normal_fragment_maps>', `
+        vec3 nf = texture2D(tNF, uvA).xyz * 2.0 - 1.0;
+        ${hq ? `vec3 nx = texture2D(tNR, wp.zy / 260.0).xyz * 2.0 - 1.0, ny = texture2D(tNR, wp.xz / 260.0).xyz * 2.0 - 1.0, nz = texture2D(tNR, wp.xy / 260.0).xyz * 2.0 - 1.0;
+        vec3 rockP = vec3(0.0, nx.y, nx.x) * bw.x + vec3(ny.x, 0.0, ny.y) * bw.y + vec3(nz.x, nz.y, 0.0) * bw.z;` : 'vec3 ny = texture2D(tNR, wp.xz / 260.0).xyz * 2.0 - 1.0; vec3 rockP = vec3(ny.x, 0.0, ny.y);'}
+        vec3 nW = normalize(wn + vec3(nf.x, 0.0, nf.y) * 0.9 * (1.0 - tW.y) + rockP * 1.3 * tW.y);
+        normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += hotCol * tW.x * uHot * max(hotCol.r - hotCol.g * 1.25, 0.0) * 9.0 * (0.85 + 0.15 * sin(uTime * 2.0 + wp.x * 0.01));`);
+  };
+  mat.customProgramCacheKey = () => 'splat' + (hq ? 2 : 1);
+  return applyAtmo(mat);
+}
 
-function detailTexture(R) {
-  const t = canvasTex(256, 256, (g, w, h) => {
-    const img = g.createImageData(w, h), d = img.data;
-    for (let i = 0; i < w * h; i++) { const v = 200 + R() * 55; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
-    g.putImageData(img, 0, 0);
-    for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${R() < 0.5 ? '60,60,60' : '255,255,255'},${0.05 + R() * 0.08})`; g.beginPath(); g.arc(R() * w, R() * h, 2 + R() * 14, 0, 7); g.fill(); }
-  });
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(70, 70); t.anisotropy = 8;
+/** Scrolling ripple normal map for water. */
+function waterNormals() {
+  const N = 256, T = makeTileNoise(4321), hgt = new Float32Array(N * N), data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) hgt[y * N + x] = T.fbm(x / N, y / N, 8, 4) + T.ridge(x / N, y / N, 4, 3) * 0.5;
+  const H = (x, y) => hgt[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = (H(x + 1, y) - H(x - 1, y)) * 5, dy = (H(x, y + 1) - H(x, y - 1)) * 5, l = Math.hypot(dx, dy, 1), i = (y * N + x) * 4;
+    data[i] = (-dx / l * 0.5 + 0.5) * 255; data[i + 1] = (dy / l * 0.5 + 0.5) * 255; data[i + 2] = (1 / l * 0.5 + 0.5) * 255; data[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true;
   return t;
 }
 
@@ -124,14 +178,13 @@ export class Terrain {
   constructor(planet, seed, sites) {
     this.planet = planet; this.prof = surfaceProfile(planet);
     this.height = makeHeight(planet, seed, sites);
-    const N = makeNoise(seed ^ 0x99), color = colorFn(this.prof.kind, this.prof.sea ?? -1e9, N), R = mulberry32(seed ^ 0x3a);
+    const N = makeNoise(seed ^ 0x99), color = weightFn(this.prof.kind, this.prof.sea ?? -1e9, N);
     this.group = new THREE.Group();
     const seg = this.seg = { low: 110, med: 150, high: 190, ultra: 230 }[QUALITY_ID] || 150;
     const H = SURF.half, cell = this.cell = (2 * H) / seg;
     this.grid = new Float32Array((seg + 1) * (seg + 1));
     for (let j = 0; j <= seg; j++) for (let i = 0; i <= seg; i++) this.grid[j * (seg + 1) + i] = this.height(-H + i * cell, -H + j * cell);
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0, map: detailTexture(R) });
-    this.detail = mat.map;
+    const mat = this.mat = splatMaterial(this.prof.kind, groundTextures(this.prof.kind));
     const inner = this.mesh(2 * H, seg, (x, z, i, j) => this.grid[j * (seg + 1) + i], color);
     inner.receiveShadow = true;
     const os = 72, oc = SURF.outer / os;
@@ -157,15 +210,26 @@ export class Terrain {
     const k = this.prof.kind, geo = new THREE.PlaneGeometry(SURF.outer, SURF.outer, 1, 1); geo.rotateX(-Math.PI / 2);
     let mat;
     if (k === 'lava') {
-      const em = canvasTex(256, 256, (g, w, h) => {
-        g.fillStyle = '#ff5a10'; g.fillRect(0, 0, w, h);
-        for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '40,8,0' : '255,200,80'},${0.15 + Math.random() * 0.3})`; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 3 + Math.random() * 22, 0, 7); g.fill(); }
+      const em = canvasTex(512, 512, (g, w, h) => {
+        const T = makeTileNoise(77), img = g.createImageData(w, h), d = img.data;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const v = T.fbm(x / w, y / h, 6, 5), r = T.ridge(x / w, y / h, 5, 4), crust = Math.max(0, (v - 0.05) * 3), i = (y * w + x) * 4;
+          const heat = Math.max(0, 1 - crust) * (0.6 + r * 0.6);
+          d[i] = 255 * Math.min(1, heat * 1.2); d[i + 1] = 255 * Math.min(1, heat * heat * 0.75); d[i + 2] = 255 * heat * heat * heat * 0.25; d[i + 3] = 255;
+        }
+        g.putImageData(img, 0, 0);
       });
-      em.wrapS = em.wrapT = THREE.RepeatWrapping; em.repeat.set(120, 120);
-      mat = new THREE.MeshStandardMaterial({ color: 0x3a0c02, emissive: 0xffffff, emissiveMap: em, emissiveIntensity: 1.5, roughness: 0.8 });
-      this.lava = mat;
-    } else if (k === 'ice') mat = new THREE.MeshStandardMaterial({ color: 0xc6dff0, roughness: 0.2, metalness: 0.1 });
-    else mat = new THREE.MeshStandardMaterial({ color: 0x163f62, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.93 });
+      em.wrapS = em.wrapT = THREE.RepeatWrapping; em.repeat.set(60, 60);
+      mat = new THREE.MeshStandardMaterial({ color: 0x1a0602, emissive: 0xffffff, emissiveMap: em, emissiveIntensity: 2.2, roughness: 0.85 });
+      this.lava = mat; this.flow = em;
+    } else {
+      this.waterN = waterNormals(); this.waterN.repeat.set(200, 200);
+      mat = k === 'ice'
+        ? new THREE.MeshStandardMaterial({ color: 0xbcd8ec, roughness: 0.12, metalness: 0.05, normalMap: this.waterN, normalScale: new THREE.Vector2(0.15, 0.15) })
+        : new THREE.MeshStandardMaterial({ color: 0x0d3150, roughness: 0.04, metalness: 0.15, transparent: true, opacity: 0.9, normalMap: this.waterN, normalScale: new THREE.Vector2(0.45, 0.45), envMapIntensity: 1.6 });
+      this.water = k !== 'ice' ? mat : null;
+    }
+    applyAtmo(mat);
     const m = new THREE.Mesh(geo, mat); m.position.y = this.prof.sea; m.receiveShadow = true; m.renderOrder = 1;
     return m;
   }
@@ -187,8 +251,11 @@ export class Terrain {
     const e = this.cell * 0.5;
     return out.set(this.heightAt(x - e, z) - this.heightAt(x + e, z), 2 * e, this.heightAt(x, z - e) - this.heightAt(x, z + e)).normalize();
   }
-  update(dt, t) { if (this.lava) this.lava.emissiveIntensity = 1.35 + Math.sin(t * 1.3) * 0.15; }
+  update(dt, t) {
+    if (this.lava) { this.lava.emissiveIntensity = 2.0 + Math.sin(t * 1.3) * 0.25; this.flow.offset.set(t * 0.002, t * 0.0013); }
+    if (this.water) this.waterN.offset.set(t * 0.004, t * 0.0025);
+  }
   dispose() {
-    this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); if (o.material.emissiveMap) o.material.emissiveMap.dispose(); o.material.dispose(); } });
+    this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { for (const k of ['emissiveMap', 'normalMap']) if (o.material[k]) o.material[k].dispose(); o.material.dispose(); } });
   }
 }

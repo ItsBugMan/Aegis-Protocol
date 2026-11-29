@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { canvasTex, mulberry32 } from '../core/utils.js';
 import { TEX, factionMaterials } from '../core/assets.js';
 import { FACTIONS } from '../config/factions.js';
+import { applyAtmo } from './atmosphere.js';
 
 /*
  * Surface settlements: an instanced skyline with lit windows, glass domes on worlds without a
@@ -44,7 +45,7 @@ export function buildColony(o) {
     return { x: site.x + Math.cos(a) * d, z: site.z + Math.sin(a) * d, r: (i ? 280 : 420) + colony.size * 40 };
   }) : [];
   const count = pirate ? 14 : Math.round(26 * Math.pow(colony.size, 1.5));
-  const towerMat = new THREE.MeshStandardMaterial({ color: pirate ? 0x6a625a : 0xb6bcc4, map: winTex, emissiveMap: winEm, emissive: f.window, emissiveIntensity: pirate ? 0.8 : 1.3, roughness: 0.55, metalness: 0.45 });
+  const towerMat = applyAtmo(new THREE.MeshStandardMaterial({ color: pirate ? 0x6a625a : 0xb6bcc4, map: winTex, emissiveMap: winEm, emissive: f.window, emissiveIntensity: pirate ? 0.8 : 1.3, roughness: 0.55, metalness: 0.45 }));
   const box = new THREE.BoxGeometry(1, 1, 1); box.translate(0, 0.5, 0);
   const towers = new THREE.InstancedMesh(box, towerMat, count);
   towers.castShadow = towers.receiveShadow = true;
@@ -72,10 +73,10 @@ export function buildColony(o) {
   // ---- domes
   for (const d of domes) {
     const y = heightAt(d.x, d.z) - 10;
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(d.r, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({
-      color: 0x9fc6e6, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.6, emissive: 0x2a4a66, emissiveIntensity: 0.25, depthWrite: false, side: THREE.DoubleSide }));
+    const glass = new THREE.Mesh(new THREE.SphereGeometry(d.r, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), applyAtmo(new THREE.MeshStandardMaterial({
+      color: 0x9fc6e6, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.6, emissive: 0x2a4a66, emissiveIntensity: 0.25, depthWrite: false, side: THREE.DoubleSide })));
     glass.position.set(d.x, y, d.z); glass.renderOrder = 2;
-    const frame = new THREE.Mesh(new THREE.SphereGeometry(d.r * 1.002, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x7c848c, wireframe: true, metalness: 0.7, roughness: 0.4 }));
+    const frame = new THREE.Mesh(new THREE.SphereGeometry(d.r * 1.002, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), applyAtmo(new THREE.MeshStandardMaterial({ color: 0x7c848c, wireframe: true, metalness: 0.7, roughness: 0.4 })));
     frame.position.copy(glass.position);
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(d.r * 1.02, d.r * 1.05, 24, 48, 1, true), mats.armor);
     ring.position.set(d.x, y + 8, d.z);

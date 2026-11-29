@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { canvasTex, mulberry32 } from './utils.js';
 import { FACTIONS } from '../config/factions.js';
 import { Q } from './quality.js';
+import { applyAtmo } from '../world/atmosphere.js';
 
 /**
  * Shared procedural textures. Call initAssets(renderer) once before building anything.
@@ -103,7 +104,7 @@ function buildHullSet(renderer) {
       }
     }
   }
-  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   const tex = (c, srgb) => {
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t;
@@ -163,7 +164,7 @@ export function factionMaterials(id) {
     window: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: f.window, emissiveIntensity: id === 'derelict' ? 0 : 1.25 }),
     glow: new THREE.MeshBasicMaterial({ color: new THREE.Color(f.glow).multiplyScalar(id === 'derelict' ? 0.1 : 4) }),
   };
-  for (const m of Object.values(matCache[id])) m.userData.shared = true;
+  for (const m of Object.values(matCache[id])) { m.userData.shared = true; if (!m.isMeshBasicMaterial) applyAtmo(m); }
   return matCache[id];
 }
 

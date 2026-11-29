@@ -50,3 +50,40 @@ export function makeNoise(seed) {
   }
   return { n2, n3, fbm2, ridge2, fbm3 };
 }
+
+/**
+ * Tileable 2D noise: the lattice wraps every `period` cells, so textures built from integer-frequency
+ * octaves repeat seamlessly.
+ */
+export function makeTileNoise(seed) {
+  const h = hasher(seed);
+  function n(x, y, P) {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = fade(xf), v = fade(yf);
+    const x0 = ((xi % P) + P) % P, y0 = ((yi % P) + P) % P, x1 = (x0 + 1) % P, y1 = (y0 + 1) % P;
+    const a = h(x0, y0), b = h(x1, y0), c = h(x0, y1), d = h(x1, y1);
+    return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2 - 1;
+  }
+  /** u, v in [0,1); base = lattice cells across the tile. */
+  function fbm(u, v, base, oct = 5, gain = 0.5) {
+    let s = 0, a = 1, f = base, t = 0;
+    for (let i = 0; i < oct; i++) { s += n(u * f + i * 7, v * f + i * 13, f) * a; t += a; a *= gain; f *= 2; }
+    return s / t;
+  }
+  function ridge(u, v, base, oct = 5) {
+    let s = 0, a = 0.5, f = base, prev = 1;
+    for (let i = 0; i < oct; i++) { let r = 1 - Math.abs(n(u * f + i * 3, v * f + i * 11, f)); r *= r; s += r * a * prev; prev = r; a *= 0.5; f *= 2; }
+    return s;
+  }
+  /** Cellular (Worley F1) distance, tileable; returns [0,1]-ish. */
+  function cell(u, v, cells) {
+    const x = u * cells, y = v * cells, xi = Math.floor(x), yi = Math.floor(y);
+    let best = 9;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const cx = ((xi + i) % cells + cells) % cells, cy = ((yi + j) % cells + cells) % cells;
+      const px = xi + i + h(cx, cy, 1), py = yi + j + h(cx, cy, 2);
+      const d = (px - x) ** 2 + (py - y) ** 2; if (d < best) best = d;
+    }
+    return Math.sqrt(best);
+  }
+  return { n, fbm, ridge, cell };
+}

@@ -52,6 +52,26 @@ Rendering is fully procedural (no downloaded art). The graphics are:
 - PBR hull materials generated at load time: albedo, normal, roughness/metal and lit-window maps.
 - Bevelled armour plates, dense surface detail and detailed turrets and engine bells.
 - Effects: smoke, spark streaks, shockwaves, tumbling debris and dynamic explosion lighting.
+- Texture resolution scales with the quality preset. Hull maps are 1K / 2K / 2K / 4K.
+- Planets in orbit:
+  - Up to 2K surface maps, with crater and continent relief from normal maps.
+  - Cloud decks that drift.
+  - A scattering atmosphere: a day-side limb glow, an orange band at the terminator, and a halo when lit from behind.
+  - City lights on the night side of colonized worlds.
+- Planet surfaces:
+  - Four tileable ground materials per world (for example grass, sand, cliff rock and snow).
+  - Ground textures are generated in a Web Worker as you approach a planet.
+  - Rendering blends two texture scales to hide repetition, projects cliffs from three axes so they don't stretch, adds detail normal maps, and draws rippling water and flowing lava.
+- Planet atmospheres:
+  - A scattering sky with sun glare and a procedural cloud deck.
+  - Haze that builds with distance and altitude, picking up sunlight when you look toward the sun.
+  - Cloud banks you can fly through, and cloud shadows that sweep across the ground.
+- Weather, rolled per landing:
+  - Clear, cloudy, overcast and rain.
+  - Thunderstorms with lightning strikes and thunder shake.
+  - Snowfall and blizzards.
+  - Haze and dust storms.
+  - Volcanic ashfall with embers.
 
 Pick **GRAPHICS: LOW / MED / HIGH / ULTRA** on the start screen (the page reloads), or add `?gfx=low` to the URL.
 LOW turns off bloom, shadows and dynamic lights for older phones.
@@ -143,6 +163,7 @@ surface. The terrain is about 40 km across and depends on the world type:
 - **Airless:** starlit, open to space.
 
 Terrain and buildings are solid for ships and for shots, and AI pilots climb to avoid them.
+Each landing also gets its own weather (see Graphics).
 
 Who settles a world depends on who owns the system. Capitals and Earth-like worlds are almost always
 colonized. Settled planets show city lights on their night side from orbit, and are marked ◉ on the

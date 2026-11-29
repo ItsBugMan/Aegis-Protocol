@@ -5,7 +5,8 @@ import { SECTORS } from '../galaxy/galaxy.js';
 import { buildPlanet } from './planets.js';
 import { STATION_BUILDERS, buildJumpGate, updateGateShaders } from './structures.js';
 import { CollisionWorld } from './collision.js';
-import { Terrain, surfaceProfile, skyTexture, SURF } from './terrain.js';
+import { Terrain, surfaceProfile, SURF } from './terrain.js';
+import { Atmosphere, pickWeather, WEATHER } from './atmosphere.js';
 import { buildColony } from './colony.js';
 import { Q } from '../core/quality.js';
 import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
@@ -173,6 +174,7 @@ export class SectorWorld {
     SUN_DIR.fromArray(def.sun.dir).normalize();
     this.sun.color.setHex(def.sun.color); this.sun.intensity = def.sun.intensity; this.sun.position.copy(SUN_DIR).multiplyScalar(1000);
     this.hemi.color.setHex(0x7a90c8); this.hemi.groundColor.setHex(0x3c3028); this.hemi.intensity = 0.9; this.sunHalo.material.opacity = 0.35;
+    this.sunCore.visible = this.sunHalo.visible = true; this.sun.color.setHex(def.sun.color);
     this.fill.color.setHex(def.sun.fill); this.fill.intensity = 0.9; this.fill.position.copy(SUN_DIR).multiplyScalar(-1000).setY(-300);
     this.sunCore.material.color.setHex(def.sun.glow).multiplyScalar(4); this.sunHalo.material.color.setHex(def.sun.halo).multiplyScalar(0.8);
     this.pois = []; this.rocks = []; this.fields = []; this.updaters = [];
@@ -234,6 +236,7 @@ export class SectorWorld {
   }
   unload() {
     if (this.terrain) { this.terrain.dispose(); this.terrain = null; }
+    if (this.atmo) { this.atmo.dispose(); this.atmo = null; }
     this.surface = null; this.scene.fog = null; this.stars.visible = true; this.collision.ground = null;
     if (!this.content) return;
     this.scene.remove(this.content);
@@ -271,21 +274,28 @@ export class SectorWorld {
     content.add(terrain.group);
     const heightAt = (x, z) => terrain.heightAt(x, z);
     this.collision.ground = heightAt;
-    // sky, fog and light
-    let sky;
-    if (prof.atmo) { sky = skyTexture(prof); this.stars.visible = false; }
-    else { sky = makeSkyTexture(def.sky, mulberry32(def.seed)); sky.mapping = THREE.EquirectangularReflectionMapping; }
-    this.scene.background = sky; this.skyTex = sky;
-    this.scene.fog = new THREE.Fog(prof.haze, prof.fog[0], prof.fog[1]);
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envRT = pmrem.fromEquirectangular(sky); this.scene.environment = this.envRT.texture; pmrem.dispose();
-    SUN_DIR.fromArray(def.sun.dir); SUN_DIR.y = Math.max(0.5, Math.abs(SUN_DIR.y)); SUN_DIR.normalize();
+    // sun, sky, haze, clouds and weather
+    SUN_DIR.fromArray(def.sun.dir); SUN_DIR.y = Math.max(0.42, Math.abs(SUN_DIR.y)); SUN_DIR.normalize();
     this.sun.position.copy(SUN_DIR).multiplyScalar(1000);
-    this.sun.intensity = prof.atmo ? def.sun.intensity * 0.95 : def.sun.intensity;
-    this.hemi.color.set(prof.atmo ? prof.horizon : 0x40485a); this.hemi.groundColor.setHex(prof.hemiG); this.hemi.intensity = prof.atmo ? 1.1 : 0.6;
-    this.fill.intensity = prof.atmo ? 0.5 : 0.3;
+    this.sun.intensity = prof.atmo ? def.sun.intensity * 1.05 : def.sun.intensity;
+    this.hemi.color.set(prof.atmo ? prof.horizon : 0x40485a); this.hemi.groundColor.setHex(prof.hemiG); this.hemi.intensity = prof.atmo ? 1.0 : 0.5;
+    this.fill.intensity = prof.atmo ? 0.4 : 0.25;
     for (const m of [this.sunCore.material, this.sunHalo.material]) m.fog = false;
-    this.sunHalo.material.opacity = prof.atmo ? 0.6 : 0.35;
+    this.sunCore.visible = this.sunHalo.visible = !prof.atmo;     // the sky shader draws its own sun
+    const weather = opts.weather || (prof.atmo ? pickWeather(prof.kind) : 'none');
+    this.atmo = new Atmosphere(this.scene, prof.atmo ? prof.kind : 'airless', weather, { sun: this.sun, hemi: this.hemi, fill: this.fill }, SUN_DIR, seed);
+    let sky;
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = this.atmo.envScene();
+    if (envScene) {
+      this.scene.background = new THREE.Color(prof.haze); this.skyTex = null; this.stars.visible = false;
+      this.envRT = pmrem.fromScene(envScene, 0.02, 0.1, 1000);
+    } else {
+      sky = makeSkyTexture(def.sky, mulberry32(def.seed)); sky.mapping = THREE.EquirectangularReflectionMapping;
+      this.scene.background = sky; this.skyTex = sky;
+      this.envRT = pmrem.fromEquirectangular(sky);
+    }
+    this.scene.environment = this.envRT.texture; pmrem.dispose();
     // settlement
     let spots = [];
     if (settled) {
@@ -295,11 +305,11 @@ export class SectorWorld {
     }
     this.updaters.push((dt, t) => terrain.update(dt, t));
     this.scene.add(content);
-    this.surface = { planet: p, prof, site };
+    this.surface = { planet: p, prof, site, weather, weatherName: WEATHER[weather].name };
     // entry: come in low over the horizon, heading for the settlement
     const a = R() * Math.PI * 2, ex = site.x + Math.cos(a) * 4800, ez = site.z + Math.sin(a) * 4800;
     const entry = { pos: new THREE.Vector3(ex, heightAt(ex, ez) + 1400, ez), yaw: Math.atan2(-(site.x - ex), -(site.z - ez)) };
-    return { site, batterySpots: spots, entry, prof };
+    return { site, batterySpots: spots, entry, prof, weather, weatherName: WEATHER[weather].name };
   }
   groundAt(x, z) { return this.terrain ? this.terrain.heightAt(x, z) : -Infinity; }
   gateTo(id) { return this.pois.find((p) => p.kind === 'gate' && p.to === id); }
@@ -354,6 +364,7 @@ export class SectorWorld {
   setPixelRatio(pr) { this.starMat.uniforms.uPR.value = pr; this.dustUniforms.uPR.value = pr; }
   update(dt, cam, shipVel, cruising = false) {
     this.t += dt;
+    if (this.atmo) this.atmo.update(dt, this.t, cam, this.terrain ? (x, z) => this.terrain.heightAt(x, z) : null);
     this.stars.position.copy(cam.position);
     this.sunCore.position.copy(cam.position).addScaledVector(SUN_DIR, 70000);
     this.sunHalo.position.copy(this.sunCore.position);

@@ -20,7 +20,8 @@ import { POWERS, POWER_IDS, isPirate } from './config/powers.js';
 import { SectorWorld } from './world/sectorWorld.js';
 import { TrafficDirector } from './world/traffic.js';
 import { SurfaceDirector } from './world/surface.js';
-import { SURF } from './world/terrain.js';
+import { SURF, surfaceProfile } from './world/terrain.js';
+import { prefetchGround, groundReady, setGroundAniso } from './world/groundTextures.js';
 import { EncounterDirector } from './world/encounters.js';
 import { CombatManager } from './combat/combat.js';
 import { WaveDirector } from './combat/waveDirector.js';
@@ -46,6 +47,7 @@ let resScale = pipeline.pixelRatio;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(GAME.camera.fov, innerWidth / innerHeight, 1, 200000);
 initAssets(renderer);
+setGroundAniso(renderer);
 
 /* ---------------- systems ---------------- */
 const params = new URLSearchParams(location.search);
@@ -391,7 +393,7 @@ function enterSurface(planet) {
   clearShips();
   const colony = planet.colony;
   const outpost = !colony && Math.random() < 0.4 ? { faction: pirateFor(world.def) } : null;
-  const info = world.loadSurface(planet, { colony, outpost });
+  const info = world.loadSurface(planet, { colony, outpost, weather: G.forceWeather });
   G.nav = null; G.route = G.route || null;
   placePlayer({ kind: 'surface', pos: info.entry.pos, yaw: info.entry.yaw });
   G.player.physics.vel.copy(G.player.fwd).multiplyScalar(G.player.bp.flight.maxSpeed * 0.6);
@@ -401,6 +403,8 @@ function enterSurface(planet) {
   });
   G.surface = { planet, director };
   director.setup(planet, colony, outpost, info);
+  if (info.weather !== 'none') setTimeout(() => hud.toast(`WEATHER · ${info.weatherName}`, 3), 4500);
+  if (world.atmo) world.atmo.onThunder = (d) => { rig.shake = Math.max(rig.shake, Math.max(0.4, 3 - d / 4000)); };
   refreshSides();
   G.wingmen.spawnAll();
   const city = world.pois.find((p) => p.kind === 'city');
@@ -460,8 +464,10 @@ function startJump(to) {
 function updateJump(dt) {
   const J = G.jumping; J.t += dt;
   if (J.kind) {   // atmospheric entry / climb back to orbit
-    if (!J.swapped && J.t > 0.5) { J.swapped = true; if (J.kind === 'land') enterSurface(J.planet); else leaveSurface(); persist(); }
-    if (J.t > 1.3) {
+    const kind = J.kind === 'land' && surfaceProfile(J.planet).kind;
+    if (kind && !groundReady(kind)) { prefetchGround(kind); J.t = Math.min(J.t, 0.5); if (!J.told) { J.told = true; hud.toast('ENTERING ATMOSPHERE…', 2); } }
+    else if (!J.swapped && J.t > 0.5) { J.swapped = true; if (J.kind === 'land') enterSurface(J.planet); else leaveSurface(); persist(); }
+    if (J.swapped && J.t > 1.3) {
       btn('jumpFx').classList.remove('on'); G.jumping = null;
       if (J.kind === 'orbit') hud.banner(J.planet.name.toUpperCase(), 'BACK IN ORBIT', 2.5);
     }
@@ -490,6 +496,7 @@ function updateAction(dt, cmd) {
     if (G.agl > 900) G.action = { kind: 'orbit', label: `${isTouch ? '' : '[H] '}RETURN TO ORBIT` };
   } else for (const poi of world.pois) {
     if (poi.kind !== 'planet' || !poi.landable) continue;
+    if (p.pos.distanceTo(poi.pos) < poi.radius * 1.05 + 9000) prefetchGround(surfaceProfile(poi.planet).kind);
     if (p.pos.distanceTo(poi.pos) < poi.radius * 1.05 + 3200) { G.action = { kind: 'land', label: `${isTouch ? '' : '[H] '}DESCEND · ${poi.colony ? poi.colony.name.toUpperCase() : poi.name}`, poi }; break; }
   }
   for (const poi of world.pois) {

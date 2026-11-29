@@ -169,7 +169,12 @@ Who settles a world depends on who owns the system. Capitals and Earth-like worl
 colonized. Settled planets show city lights on their night side from orbit, and are marked ◉ on the
 sector map (▾ marks a planet you can land on but nobody lives on). A colony has:
 
-- an instanced skyline, with glass domes on worlds you can't breathe on
+- a planned future city:
+  - an arcology spire at the centre, ringed by glowing boulevards and radial avenues
+  - districts stepping down from megatowers (setback towers, rotundas, twin towers joined by skybridges)
+    to roof-garden hab blocks
+  - an elevated maglev loop with trains, flying traffic lanes and rooftop pads
+  - geodesic domes over the districts on worlds you can't breathe on
 - a spaceport you can dock at
 - defense batteries and missile sites ringing the city
 

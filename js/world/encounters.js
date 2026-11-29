@@ -131,7 +131,6 @@ export class EncounterDirector {
       for (let tries = 0; tries < 12; tries++) {
         const a = Math.random() * Math.PI * 2, d = rr(5000, 15000);
         pos.set(p.pos.x + Math.cos(a) * d, rr(-700, 700), p.pos.z + Math.sin(a) * d);
-        if (Math.hypot(pos.x, pos.z) > 36000) pos.multiplyScalar(36000 / Math.hypot(pos.x, pos.z));
         if (!this.ctx.world.pois.some((q) => q.kind !== 'field' && q.pos.distanceTo(pos) < q.radius * 1.3 + 1500)) break;
       }
     }
@@ -227,4 +226,6 @@ export class EncounterDirector {
     }
     return out;
   }
+  /** Space floating origin shift. */
+  shift(delta) { for (const e of this.list) { e.pos.sub(delta); if (e.prop) e.prop.position.sub(delta); } }
 }

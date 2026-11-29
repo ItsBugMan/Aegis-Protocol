@@ -40,7 +40,9 @@ export class CruiseDrive {
       if (this.massLocked(combat)) { this.drop('masslock'); return; }
       if (this.t <= 0) { this.state = 'on'; this.speed = this.ship.physics.speed; }
     } else if (this.state === 'on') {
-      this.speed = approach(this.speed, this.maxSpeed, (this.maxSpeed / CRUISE.rampTime) * dt);
+      // supercruise: speed builds exponentially, capped by distance to the nearest body and to the destination
+      const W = combat && combat.world, cap = W && W.cruiseCap ? W.cruiseCap(this.ship.pos, this.target) : this.maxSpeed;
+      this.speed = Math.min(Math.max(cap, 300), this.speed + (this.speed * 1.6 + 2500) * dt);
       if (this.massLocked(combat)) this.drop('masslock');
     } else if (this.state === 'cooldown') {
       this.t -= dt; if (this.t <= 0) this.state = 'off';

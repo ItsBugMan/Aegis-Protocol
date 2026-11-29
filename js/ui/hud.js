@@ -6,6 +6,20 @@ import { FACINGS } from '../ship/shields.js';
 import { EFFECTS } from '../config/modules.js';
 import { MODULE_KEYS } from '../ship/modules.js';
 
+/** Distance in metres → '840 m' / '12.4 km' / '3.20 AU'. */
+export function fmtDist(m) {
+  if (m < 2000) return `${Math.round(m)} m`;
+  const km = m / 1000;
+  if (km < 1e6) return `${km < 100 ? km.toFixed(1) : Math.round(km).toLocaleString()} km`;
+  return `${(km / 1.496e8).toFixed(km < 1.5e8 ? 3 : 2)} AU`;
+}
+/** Speed in m/s → '230 m/s' / '41.2 km/s' / '312 c'. */
+export function fmtSpeed(ms) {
+  if (ms < 1e4) return `${Math.round(ms).toLocaleString()} m/s`;
+  if (ms < 1e7) return `${(ms / 1000).toFixed(ms < 1e5 ? 1 : 0)} km/s`;
+  const c = ms / 2.998e8; return `${c < 10 ? c.toFixed(2) : Math.round(c).toLocaleString()} c`;
+}
+
 const _v = new THREE.Vector3();
 const FACING_ANGLE = { fore: 0, stbd: Math.PI / 2, aft: Math.PI, port: Math.PI * 1.5 };
 const EDGE = { fore: 'T', aft: 'B', port: 'L', stbd: 'R' };
@@ -147,7 +161,7 @@ export class HUD {
       m.d.style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px)`;
       if (this.timer <= 0 || m.name !== it.name) {
         m.name = it.name;
-        m.txt.textContent = on ? `${it.name} ${(cam.position.distanceTo(it.pos) * mpu / 1000).toFixed(1)}km` : '';
+        m.txt.textContent = on ? `${it.name} ${fmtDist(cam.position.distanceTo(it.pos) * mpu)}` : '';
         if (it.ship) m.hp.style.transform = `scaleX(${it.ship.hullFrac.toFixed(3)})`;
       }
     }
@@ -212,7 +226,7 @@ export class HUD {
     else if (power.cd > 0) { oc.textContent = `OVERCHARGE COOLDOWN ${power.cd.toFixed(0)}s`; oc.classList.remove('on'); }
     else { oc.textContent = power.focus ? `ROUTE ${power.focus.toUpperCase()} AGAIN → OVERCHARGE` : 'ROUTE TWICE → OVERCHARGE'; oc.classList.remove('on'); }
     const mpu = GAME.metersPerUnit, ph = player.physics;
-    this.el.spd.textContent = `${Math.round(ph.speed * mpu)} m/s${ph.burning ? ' BURN' : ''}`;
+    this.el.spd.textContent = `${fmtSpeed(ph.speed * mpu)}${ph.burning ? ' BURN' : ''}`;
     this.el.thr.textContent = `${Math.round(ph.throttle * 100)}% · ${Math.round((G.agl ?? ph.pos.y) * mpu)} m${G.agl !== null && G.agl !== undefined ? " AGL" : ""}`;
     this.el.heatTxt.textContent = weapons.overheated ? 'OVERHEAT' : power.oc === 'wep' ? 'RAILGUN' : `${Math.round(weapons.heat)}%`;
     this.el.heatBar.classList.toggle('hot', weapons.overheated);
@@ -228,14 +242,14 @@ export class HUD {
     const cr = player.cruise, ce = this.el.cruise;
     let ctext = '', ccls = '';
     if (cr.state === 'spool') { ctext = `CRUISE SPOOLING ${cr.t.toFixed(1)}s`; ccls = 'spool'; }
-    else if (cr.state === 'on') { ctext = `CRUISE ${Math.round(ph.speed * mpu).toLocaleString()} m/s${G.autopilot ? ' · AUTOPILOT' : ''}`; ccls = 'on'; }
+    else if (cr.state === 'on') { ctext = `CRUISE ${fmtSpeed(ph.speed * mpu)}${G.autopilot ? ' · AUTOPILOT' : ''}`; ccls = 'on'; }
     else if (cr.state === 'cooldown') { ctext = `CRUISE COOLING ${cr.t.toFixed(0)}s`; ccls = 'cool'; }
     ce.textContent = ctext; ce.className = ccls;
     // nav
     if (G.nav) {
       const d = player.pos.distanceTo(G.nav.pos), sp = Math.max(ph.speed, 1);
       const eta = d / sp, etaTxt = eta > 5999 ? '—' : eta >= 60 ? `${Math.floor(eta / 60)}m${String(Math.round(eta % 60)).padStart(2, '0')}s` : `${Math.round(eta)}s`;
-      this.el.nav.textContent = `▸ ${G.nav.name} · ${(d * mpu / 1000).toFixed(1)} km · ETA ${etaTxt}`;
+      this.el.nav.textContent = `▸ ${G.nav.name} · ${fmtDist(d * mpu)} · ETA ${etaTxt}`;
     } else this.el.nav.textContent = G.mode === 'open' ? '▸ NO COURSE · OPEN MAP TO SET ONE' : '';
     this.el.guns.textContent = power.oc === 'wep' ? 'RAILGUN ONLINE' : `GUNS ${weapons.bearingCount}/${player.model.primary.length}${G.assisted ? ' · LEAD' : ''}`;
     this.el.msl.style.display = G.incoming > 0 ? 'block' : 'none';
@@ -243,7 +257,7 @@ export class HUD {
     if (lock) {
       const st = []; if (lock.mods.marked) st.push('MARKED'); if (lock.mods.disrupted) st.push('JAMMED');
       this.el.tName.textContent = `${lock.name} · ${lock.bp.short}${st.length ? ' · ' + st.join(' ') : ''}`;
-      this.el.tDist.textContent = `${(lock.pos.distanceTo(player.pos) * mpu / 1000).toFixed(2)} km · ${Math.round(lock.hull)} HP`;
+      this.el.tDist.textContent = `${fmtDist(lock.pos.distanceTo(player.pos) * mpu)} · ${Math.round(lock.hull)} HP`;
     }
     if (document.body.classList.contains('dbg')) {
       this.dbgTimer -= 1 / 15;

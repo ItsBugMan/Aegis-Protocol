@@ -1,3 +1,5 @@
+import { fmtDist } from './hud.js';
+import * as THREE from 'three';
 import { SYSTEMS, SYS, SECTORS, LY_PER_PC, route } from '../galaxy/galaxy.js';
 import { POWERS, POWER_IDS, isPirate, RANKS } from '../config/powers.js';
 import { STATUS_TEXT } from '../galaxy/politics.js';
@@ -86,8 +88,13 @@ export class MapView {
   /* ---------------- SECTOR ---------------- */
   drawSector(g, W, H, { world, player, encounters, ships, nav, combat }) {
     const S = Math.min(W, H) - 8, ox = (W - S) / 2, oy = (H - S) / 2;
-    const extent = 42000, k = S / (extent * 2);
-    const tx = (p) => ox + S / 2 + p.x * k, ty = (p) => oy + S / 2 + p.z * k;
+    // true-scale systems span tens of AU: radial log scale around the star keeps the hub, planets and gates readable
+    const star = world.terrain ? new THREE.Vector3() : world.O.clone().negate();
+    let rMax = 1e5; for (const p of world.pois) rMax = Math.max(rMax, Math.hypot(p.pos.x - star.x, p.pos.z - star.z));
+    const L = (r) => Math.log10(1 + r / 2e5) / Math.log10(1 + rMax * 1.08 / 2e5) * (S / 2);
+    const proj = (p) => { const dx = p.x - star.x, dz = p.z - star.z, r = Math.hypot(dx, dz) || 1, q = L(r) / r; return [ox + S / 2 + dx * q, oy + S / 2 + dz * q]; };
+    const tx = (p) => proj(p)[0], ty = (p) => proj(p)[1], k = 0;
+    if (!world.terrain) { g.fillStyle = '#ffd890'; g.beginPath(); g.arc(ox + S / 2, oy + S / 2, 6, 0, 7); g.fill(); }
     g.strokeStyle = 'rgba(143,233,255,.12)'; g.lineWidth = 1;
     for (let i = 0; i <= 8; i++) {
       g.beginPath(); g.moveTo(ox + (S * i) / 8, oy); g.lineTo(ox + (S * i) / 8, oy + S); g.stroke();
@@ -96,9 +103,9 @@ export class MapView {
     const label = (txt, x, y, col) => { g.fillStyle = col; g.fillText(txt, x + 9, y); };
     for (const p of world.pois) {
       const x = tx(p.pos), y = ty(p.pos);
-      if (p.kind === 'planet') { g.fillStyle = 'rgba(232,199,154,.25)'; g.beginPath(); g.arc(x, y, Math.max(4, p.radius * k), 0, 7); g.fill(); label(p.colony ? `${p.name} ◉ ${p.colony.name}` : p.landable ? `${p.name} ▾` : p.name, x + p.radius * k - 6, y, COLORS.planet); }
+      if (p.kind === 'planet') { g.fillStyle = 'rgba(232,199,154,.25)'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); label(p.colony ? `${p.name} ◉ ${p.colony.name}` : p.landable ? `${p.name} ▾` : p.name, x, y, COLORS.planet); }
       else if (p.kind === 'city') { g.fillStyle = COLORS.planet; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); label(`◉ ${p.name}`, x + 8, y, COLORS.planet); }
-      else if (p.kind === 'field') { g.setLineDash([3, 3]); g.strokeStyle = COLORS.field; g.beginPath(); g.arc(x, y, p.radius * k, 0, 7); g.stroke(); g.setLineDash([]); }
+      else if (p.kind === 'field') { g.setLineDash([3, 3]); g.strokeStyle = COLORS.field; g.beginPath(); g.arc(x, y, 6, 0, 7); g.stroke(); g.setLineDash([]); }
       else if (p.kind === 'station') {
         const col = POWERS[p.faction]?.color || COLORS.station;
         g.fillStyle = col; g.fillRect(x - 4, y - 4, 8, 8); label(p.name + (p.dockable ? ' ⚓' : ''), x, y, col);
@@ -130,7 +137,7 @@ export class MapView {
     g.save(); g.translate(px, py); g.rotate(-player.physics.yaw); g.fillStyle = COLORS.player;
     g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 7); g.lineTo(0, 3); g.lineTo(-6, 7); g.closePath(); g.fill(); g.restore();
     const owner = this.P.owner(world.def.id);
-    const navTxt = nav ? `COURSE: ${nav.name} · ${(player.pos.distanceTo(nav.pos) * GAME.metersPerUnit / 1000).toFixed(1)} km` : 'Tap a station, gate or signal to set course.';
+    const navTxt = nav ? `COURSE: ${nav.name} · ${fmtDist(player.pos.distanceTo(nav.pos) * GAME.metersPerUnit)}` : 'Tap a station, gate or signal to set course.';
     this.info.textContent = `${world.def.name.toUpperCase()} · ${owner ? POWERS[owner].name.toUpperCase() : 'UNCLAIMED'} · ${navTxt}`;
   }
 

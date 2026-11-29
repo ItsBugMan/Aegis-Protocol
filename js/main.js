@@ -60,7 +60,8 @@ const combat = new CombatManager(scene, fx, vfx);
 combat.world = world;
 const politics = new Politics(save);
 combat.hostility = (a, b) => politics.hostile(a, b);
-pipeline.init(scene, camera);
+const farCamera = new THREE.PerspectiveCamera(GAME.camera.fov, innerWidth / innerHeight, 5, 4e7);
+pipeline.init(scene, camera, world.farScene, farCamera);
 const input = new InputManager(canvas);
 const rig = new CameraRig(camera);
 const hud = new HUD();
@@ -166,7 +167,7 @@ G.encounters = new EncounterDirector({
   sides: (def) => encounterSides(def),
 });
 combat.spawner = spawnShip;
-G.traffic = new TrafficDirector({ combat, world, spawnShip, warpOut, fx, owner: () => politics.owner(world.def.id) });
+G.traffic = new TrafficDirector({ combat, world, spawnShip, warpOut, fx, owner: () => politics.owner(world.def.id), player: () => G.player });
 G.wingmen = new WingmanManager({ save, combat, spawnShip, warpOut, getPlayer: () => G.player, getLock: () => G.lock, hud });
 G.campaign = new Campaign(save, {
   persist: () => persist(),
@@ -371,7 +372,7 @@ function placePlayer(at) {
   else if (at && at.kind === 'station') { dir.set(-at.pos.x, 0, -at.pos.z).normalize(); pos.copy(at.pos).addScaledVector(dir, at.radius + 700); }
   else if (at && at.kind === 'planet') { dir.set(-at.pos.x, 0, -at.pos.z).normalize(); pos.copy(at.pos).addScaledVector(dir, at.radius * 1.05 + 2600); }
   else if (at && at.kind === 'surface') { pos.copy(at.pos); dir.set(-Math.sin(at.yaw), 0, -Math.cos(at.yaw)); }
-  else pos.fromArray(world.def.spawn);
+  else world.fromHub(world.def.spawn || [0, 0, 0], pos);
   if (world.terrain) pos.y = Math.max(pos.y, world.groundAt(pos.x, pos.z) + p.boundR + 250);
   p.reset(pos, Math.atan2(-dir.x, -dir.z));
   rig.snapTo(p.pos); rig.yaw = p.physics.yaw;
@@ -529,8 +530,8 @@ function updateAction(dt, cmd) {
     if (G.agl > 900) G.action = { kind: 'orbit', label: `${isTouch ? '' : '[H] '}RETURN TO ORBIT` };
   } else for (const poi of world.pois) {
     if (poi.kind !== 'planet' || !poi.landable) continue;
-    if (p.pos.distanceTo(poi.pos) < poi.radius * 1.05 + 9000) prefetchGround(surfaceProfile(poi.planet).kind);
-    if (p.pos.distanceTo(poi.pos) < poi.radius * 1.05 + 3200) { G.action = { kind: 'land', label: `${isTouch ? '' : '[H] '}DESCEND · ${poi.colony ? poi.colony.name.toUpperCase() : poi.name}`, poi }; break; }
+    if (p.pos.distanceTo(poi.pos) < poi.radius + 400000) prefetchGround(surfaceProfile(poi.planet).kind);
+    if (p.pos.distanceTo(poi.pos) < poi.radius + 60000) { G.action = { kind: 'land', label: `${isTouch ? '' : '[H] '}DESCEND · ${poi.colony ? poi.colony.name.toUpperCase() : poi.name}`, poi }; break; }
   }
   for (const poi of world.pois) {
     if (poi.kind !== 'station' || !poi.dockable) continue;
@@ -739,6 +740,7 @@ function openWorldFlight(dt, cmd) {
       cr.climb = clamp(_d.y * 0.6, -350, 350);
       G.autopilot = true;
     }
+    cr.target = G.nav ? G.nav.pos : null;
     if (cr.state === 'on' && G.nav && G.nav.kind !== 'gate') {
       const stop = G.nav.radius + 1200 + p.physics.speed * 0.8;
       if (p.pos.distanceTo(G.nav.pos) < stop) cr.drop('arrived');
@@ -804,6 +806,19 @@ function stepEntry(dt, raw) {
 /** True-scale planets: re-centre the world under the player when they travel far from the frame origin. */
 function checkRebase() {
   const p = G.player;
+  if (!world.terrain) {           // space: translate everything so the player stays near the origin
+    if (p.pos.lengthSq() < 20000 * 20000) return;
+    const d = p.pos.clone();
+    world.shiftOrigin(d);
+    const wps = new Set();
+    for (const s of combat.ships) { s.pos.sub(d); s.model.root.updateMatrixWorld(true); s.updateHitSpheres(); if (s.ai && s.ai.waypoints) wps.add(s.ai.waypoints); }
+    const seen = new Set();
+    for (const list of wps) for (const v of list) if (!seen.has(v)) { seen.add(v); v.sub(d); }
+    G.encounters.shift(d); battles.shift(d);
+    combat.clearProjectiles(); fx.clear();
+    rig.focus.sub(d); camera.position.sub(d); camera.updateMatrixWorld();
+    return;
+  }
   const T = world.rebase(p.pos.x, p.pos.z);
   if (!T) return;
   const waypoints = new Set(), f = new THREE.Vector3();
@@ -862,7 +877,7 @@ function step(dt) {
       G.encounters.update(dt);
       G.wingmen.update();
       G.traffic.update(dt);
-      G.campaign.update(dt, { sector: world.def.id, player, spawnShip });
+      G.campaign.update(dt, { sector: world.def.id, player, spawnShip, world });
       battles.update(dt);
       galaxyTick(dt);
     }
@@ -929,6 +944,9 @@ function frame() {
   hud.update(dt, G);
   updateEntryHud();
   if (mapView.open && ((G.time * 4) | 0) !== mapView._tick) { mapView._tick = (G.time * 4) | 0; mapView.draw(); }
+  farCamera.position.copy(camera.position); farCamera.quaternion.copy(camera.quaternion);
+  farCamera.fov = camera.fov; farCamera.aspect = camera.aspect; farCamera.near = world.farNear; farCamera.far = world.farFar;
+  farCamera.updateProjectionMatrix(); farCamera.updateMatrixWorld();
   renderer.info.reset();
   pipeline.render(G.time);
   G.frameMs = performance.now() - t0;

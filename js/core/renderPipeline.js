@@ -64,8 +64,12 @@ export class RenderPipeline {
     if (Q.shadows) { r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; }
     this.composer = null;
   }
-  init(scene, camera) {
-    this.scene = scene; this.camera = camera;
+  /**
+   * Two scenes share the frame: `farScene` (star, planets, sky — true-scale distances, its own depth range)
+   * renders first, then the depth buffer is cleared and the main scene (ships, stations, effects) draws over it.
+   */
+  init(scene, camera, farScene = null, farCamera = null) {
+    this.scene = scene; this.camera = camera; this.farScene = farScene; this.farCamera = farCamera;
     if (!Q.bloom) return;
     const r = this.renderer, w = innerWidth, h = innerHeight;
     const rt = new THREE.WebGLRenderTarget(w * this.pixelRatio, h * this.pixelRatio, {
@@ -73,7 +77,10 @@ export class RenderPipeline {
     });
     const c = this.composer = new EffectComposer(r, rt);
     c.setPixelRatio(this.pixelRatio);
-    c.addPass(new RenderPass(scene, camera));
+    if (farScene) {
+      c.addPass(new RenderPass(farScene, farCamera));
+      const main = new RenderPass(scene, camera); main.clear = false; main.clearDepth = true; c.addPass(main);
+    } else c.addPass(new RenderPass(scene, camera));
     c.addPass(new ShaderPass(sanitizeMaterial(r.capabilities.isWebGL2)));
     // threshold > 1 keeps lit hull paint out of the bloom; only emissive/HDR sources (engines, weapons, windows, sun) glow
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w * Q.bloomScale, h * Q.bloomScale), 0.62, 0.5, 1.0);
@@ -101,6 +108,10 @@ export class RenderPipeline {
   setHeat(v) { if (this.finish) this.finish.uniforms.uHeat.value = v; }
   render(time) {
     if (this.composer) { this.finish.uniforms.uTime.value = time % 100; this.composer.render(); }
-    else this.renderer.render(this.scene, this.camera);
+    else if (this.farScene) {
+      const r = this.renderer; r.autoClear = false; r.clear();
+      r.render(this.farScene, this.farCamera); r.clearDepth(); r.render(this.scene, this.camera);
+      r.autoClear = true;
+    } else this.renderer.render(this.scene, this.camera);
   }
 }

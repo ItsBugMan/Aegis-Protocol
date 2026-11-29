@@ -14,7 +14,7 @@ export class TrafficDirector {
     this.ships = []; this.t = 0; this.patrolT = 0;
   }
   reset() { this.ships = []; this.t = rr(2, 5); this.patrolT = rr(8, 20); }
-  pois(kind) { return this.world.pois.filter((p) => p.kind === kind); }
+  pois(kind) { const P = this.player && this.player(); return this.world.pois.filter((p) => p.kind === kind && (!P || p.pos.distanceTo(P.pos) < 2.5e6)); }
   standoff(p, out = new THREE.Vector3()) {
     if (p.kind === 'gate') return out.copy(p.pos).addScaledVector(p.normal, 700);
     const a = Math.random() * Math.PI * 2;
@@ -88,6 +88,8 @@ export class TrafficDirector {
     wing.ai.wpIndex = 0; lead.patrol = wing.patrol = true;
   }
   update(dt) {
+    const P = this.player && this.player();
+    for (const s of this.ships) if (s.alive && P && s.pos.distanceTo(P.pos) > 4e6) { s.alive = false; s.removed = true; s.model.root.visible = false; }
     this.ships = this.ships.filter((s) => s.alive);
     const busy = this.combat.ships.filter((s) => s.alive).length;
     const civ = this.ships.filter((s) => !s.patrol).length, pat = this.ships.length - civ;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, canvasTex, mulberry32, worldRand } from '../core/utils.js';
 import { TEX } from '../core/assets.js';
-import { SECTORS } from '../galaxy/galaxy.js';
+import { SECTORS, AU } from '../galaxy/galaxy.js';
 import { buildPlanet } from './planets.js';
 import { STATION_BUILDERS, buildJumpGate, updateGateShaders } from './structures.js';
 import { CollisionWorld } from './collision.js';
@@ -73,9 +73,15 @@ export class SectorWorld {
     const sunMat = (opacity) => new THREE.SpriteMaterial({ map: TEX.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity });
     this.sunCore = new THREE.Sprite(sunMat(1)); this.sunCore.scale.setScalar(9000);
     this.sunHalo = new THREE.Sprite(sunMat(0.35)); this.sunHalo.scale.setScalar(42000);
-    scene.add(this.sunCore, this.sunHalo);
+    // far pass: the star, the planets and the sky render first with their own depth range (see RenderPipeline)
+    this.farScene = new THREE.Scene();
+    this.farSun = new THREE.DirectionalLight(0xfff0d8, 3.3); this.farHemi = new THREE.HemisphereLight(0x405070, 0x101010, 0.35);
+    this.farScene.add(this.farSun, this.farSun.target, this.farHemi, this.sunCore, this.sunHalo);
+    this.farNear = 5; this.farFar = 4e7;
+    this.O = new THREE.Vector3();            // system coordinates of the scene origin (floating origin)
     this.rockGeos = makeRockGeometries();
     this.buildStars(); this.buildDust();
+    this.farScene.add(this.stars);
     this.content = null; this.pois = []; this.rocks = []; this.fields = []; this.updaters = [];
     this.collision = new CollisionWorld();
     // shadows follow the camera focus; the sun light's target moves with it
@@ -166,31 +172,44 @@ export class SectorWorld {
     if (this.onBeforeLoad) this.onBeforeLoad(def);
     const R = mulberry32(def.seed);
     const content = new THREE.Group(); content.name = 'sector:' + id; this.content = content;
+    const far = new THREE.Group(); far.name = 'far:' + id; this.farContent = far;
+    this.farScene.add(this.stars); this.stars.visible = true; this.stars.scale.setScalar(1);
+    this.hub = new THREE.Vector3().fromArray(def.hub || [0, 0, 0]);
+    this.O.copy(this.hub);                                    // start the floating origin at the inhabited hub
+    content.position.copy(this.O).negate();
     // sky + environment
     const sky = makeSkyTexture(def.sky, R); sky.mapping = THREE.EquirectangularReflectionMapping;
-    this.scene.background = sky; this.skyTex = sky;
+    this.farScene.background = sky; this.scene.background = null; this.skyTex = sky;
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envRT = pmrem.fromEquirectangular(sky); this.scene.environment = this.envRT.texture; pmrem.dispose();
-    // sun & lights
-    SUN_DIR.fromArray(def.sun.dir).normalize();
-    this.sun.color.setHex(def.sun.color); this.sun.intensity = def.sun.intensity; this.sun.position.copy(SUN_DIR).multiplyScalar(1000);
-    this.hemi.color.setHex(0x7a90c8); this.hemi.groundColor.setHex(0x3c3028); this.hemi.intensity = 0.9; this.sunHalo.material.opacity = 0.35;
-    this.sunCore.visible = this.sunHalo.visible = true; this.sun.color.setHex(def.sun.color);
-    this.fill.color.setHex(def.sun.fill); this.fill.intensity = 0.9; this.fill.position.copy(SUN_DIR).multiplyScalar(-1000).setY(-300);
+    this.envRT = pmrem.fromEquirectangular(sky); this.scene.environment = this.envRT.texture; this.farScene.environment = this.envRT.texture; pmrem.dispose();
+    // the star: a real body at the system origin, plus its glare sprites
+    this.sun.color.setHex(def.sun.color); this.sun.intensity = def.sun.intensity; this.farSun.color.setHex(def.sun.color); this.farSun.intensity = def.sun.intensity * 1.1;
+    this.hemi.color.setHex(0x7a90c8); this.hemi.groundColor.setHex(0x3c3028); this.hemi.intensity = 0.9; this.sunHalo.material.opacity = 0.5;
+    this.sunCore.visible = this.sunHalo.visible = true;
+    this.fill.color.setHex(def.sun.fill); this.fill.intensity = 0.9;
     this.sunCore.material.color.setHex(def.sun.glow).multiplyScalar(4); this.sunHalo.material.color.setHex(def.sun.halo).multiplyScalar(0.8);
-    this.pois = []; this.rocks = []; this.fields = []; this.updaters = [];
+    this.starR = def.starR || 8.7e7;
+    this.starBody = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(def.sun.glow).multiplyScalar(6) }));
+    far.add(this.starBody);
+    this.pois = []; this.rocks = []; this.fields = []; this.updaters = []; this.farBodies = [];
     this.collision.clear();
-    // planets
+    const poi = (o, sys) => { o.sys = sys.clone(); o.pos = sys.clone().sub(this.O); this.pois.push(o); return o; };
+    // planets (far pass, true size, true orbital distance)
     for (const p of def.planets) {
       const { group, body } = buildPlanet(p, R, SUN_DIR);
-      content.add(group);
+      far.add(group);
       this.updaters.push((dt) => { body.rotation.y += dt * 0.004; });
-      this.pois.push({ id: 'planet:' + p.name, kind: 'planet', name: p.name.toUpperCase(), pos: group.position, radius: p.radius, planet: p, landable: !!p.landable, colony: p.colony || null });
+      const sys = new THREE.Vector3().fromArray(p.pos);
+      this.farBodies.push({ group, sys, radius: p.radius });
+      poi({ id: 'planet:' + p.name, kind: 'planet', name: p.name.toUpperCase(), radius: p.radius, planet: p, landable: !!p.landable, colony: p.colony || null }, sys);
     }
-    // asteroid fields
+    const planetBy = (name) => def.planets.find((q) => q.name === name);
+    const hubPt = (arr) => new THREE.Vector3().fromArray(arr).add(this.hub);
+    // asteroid fields: each its own group so instance matrices stay small numbers
     const rockCols = id === 'cinder' ? [0x4a3f38, 0x3a3330, 0x5a4636] : id === 'halcyon' ? [0x8a929a, 0x707880, 0x9aa4ae] : [0x6e655c, 0x5a5550, 0x7a6a58];
     for (const f of def.fields) {
-      const center = new THREE.Vector3().fromArray(f.center), per = Math.ceil(f.count / 3);
+      const center = hubPt(f.center), per = Math.ceil(f.count / 3);
+      const fg = new THREE.Group(); fg.position.copy(center); content.add(fg);
       const data3 = [];
       this.rockGeos.forEach((geo, vi) => {
         const mat = new THREE.MeshStandardMaterial({ color: rockCols[vi], roughness: 0.95, metalness: 0.05, flatShading: true });
@@ -200,45 +219,85 @@ export class SectorWorld {
         for (let i = 0; i < per; i++) {
           const a = R() * Math.PI * 2, r = Math.sqrt(R()) * f.radius, big = R() < 0.06, sc = big ? 60 + R() * 80 : 4 + R() * 30;
           const d = {
-            pos: new THREE.Vector3(center.x + Math.cos(a) * r, center.y + (R() - 0.5) * (big ? f.flat * 0.4 : f.flat), center.z + Math.sin(a) * r * 0.8),
+            pos: new THREE.Vector3(Math.cos(a) * r, (R() - 0.5) * (big ? f.flat * 0.4 : f.flat), Math.sin(a) * r * 0.8),
             scale: new THREE.Vector3(sc * (0.7 + R() * 0.6), sc * (0.6 + R() * 0.5), sc * (0.7 + R() * 0.7)),
             axis: new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize(),
             spin: (R() - 0.5) * 0.5 * (big ? 0.2 : 1), ang: R() * 6,
           };
           data.push(d);
-          this.collision.addRock(d.pos, (d.scale.x + d.scale.y + d.scale.z) / 3 * 0.85);
+          this.collision.addRock(d.pos.clone().add(center).sub(this.O), (d.scale.x + d.scale.y + d.scale.z) / 3 * 0.85);
         }
-        content.add(mesh); data3.push({ mesh, data });
+        fg.add(mesh); data3.push({ mesh, data });
       });
       this.fields.push(data3);
-      this.pois.push({ id: 'field:' + f.name, kind: 'field', name: f.name.toUpperCase(), pos: center, radius: f.radius });
+      poi({ id: 'field:' + f.name, kind: 'field', name: f.name.toUpperCase(), radius: f.radius }, center);
     }
-    // stations
+    // stations: around the hub (cloud cities ride their gas giant)
     for (const st of def.stations) {
       const b = STATION_BUILDERS[st.kind](st.faction);
-      b.group.position.fromArray(st.pos); content.add(b.group);
+      let sys;
+      if (st.kind === 'cloudCity') {
+        const g = (st.near && planetBy(st.near)) || def.planets.find((q) => q.type === 'gas') || def.planets[0];
+        const gp = new THREE.Vector3().fromArray(g.pos), out = gp.clone().negate().normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.5 + (st.name.length % 5) * 0.2);
+        sys = gp.addScaledVector(out, g.radius * 1.06).add(new THREE.Vector3().fromArray(st.pos).multiplyScalar(0.3));
+      } else sys = hubPt(st.pos);
+      b.group.position.copy(sys); content.add(b.group);
       if (b.update) this.updaters.push(b.update);
       for (const c of b.colliders || []) this.collision.addBody(c.obj, c.spheres);
-      this.pois.push({ id: 'station:' + st.name, kind: 'station', name: st.name.toUpperCase(), pos: b.group.position, radius: b.radius, dockable: st.dockable, station: st, faction: st.faction });
+      poi({ id: 'station:' + st.name, kind: 'station', name: st.name.toUpperCase(), radius: b.radius, dockable: st.dockable, station: st, faction: st.faction }, sys);
     }
-    // jump gates (facing the sector origin)
+    // jump gates: out past the last planet, facing the star
     for (const gd of def.gates) {
       const dest = SECTORS[gd.to];
       const gate = buildJumpGate(dest.name);
-      gate.group.position.fromArray(gd.pos);
-      gate.group.lookAt(0, gate.group.position.y, 0);
+      const sys = new THREE.Vector3().fromArray(gd.pos);
+      gate.group.position.copy(sys);
+      gate.group.rotation.set(0, Math.atan2(-sys.x, -sys.z), 0);
       content.add(gate.group);
       for (const c of gate.colliders || []) this.collision.addBody(c.obj, c.spheres);
-      const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(gate.group.quaternion); // points toward the sector interior
-      this.pois.push({ id: 'gate:' + gd.to, kind: 'gate', name: `GATE → ${dest.name.toUpperCase()}`, pos: gate.group.position, radius: gate.radius, to: gd.to, normal });
+      const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(gate.group.quaternion); // points toward the star
+      poi({ id: 'gate:' + gd.to, kind: 'gate', name: `GATE → ${dest.name.toUpperCase()}`, radius: gate.radius, to: gd.to, normal }, sys);
     }
-    this.scene.add(content);
+    this.scene.add(content); this.farScene.add(far);
+    content.updateMatrixWorld(true);
     return def;
+  }
+  /** Scene position of a point given in hub-local coordinates (the compact layout around the main world). */
+  fromHub(arr, out = new THREE.Vector3()) { return out.fromArray(arr).add(this.hub).sub(this.O); }
+  /**
+   * Space floating origin: move the scene origin by `delta` (scene coords). Shifts everything this world owns;
+   * the caller shifts ships, effects and its own positions by -delta.
+   */
+  shiftOrigin(delta) {
+    this.O.add(delta);
+    if (this.content) { this.content.position.copy(this.O).negate(); this.content.updateMatrixWorld(true); }
+    for (const p of this.pois) p.pos.sub(delta);
+    this.collision.transformRocks((v) => v.sub(delta));
+  }
+  /**
+   * Supercruise speed limit at a scene position: proportional to the distance from the nearest star or
+   * planet surface (and to the distance left to the destination), from 1.4 km/s up to ~600 c.
+   */
+  cruiseCap(pos, target = null) {
+    if (this.terrain || !this.def) return 1400;
+    let d = pos.distanceTo(_v.copy(this.O).negate()) - this.starR;
+    for (const p of this.pois) {
+      if (p.kind === 'planet') d = Math.min(d, pos.distanceTo(p.pos) - p.radius);
+      else if (p.kind === 'station' || p.kind === 'gate') d = Math.min(d, Math.max(4000, pos.distanceTo(p.pos) - p.radius - 4000) * 3);
+    }
+    let cap = Math.min(2.2e10, Math.max(1400, d * 0.7));
+    if (target) cap = Math.min(cap, pos.distanceTo(target) * 0.8 + 1400);
+    return cap;
   }
   unload() {
     if (this.terrain) { this.terrain.dispose(); this.terrain = null; }
     if (this.atmo) { this.atmo.dispose(); this.atmo = null; }
     this.surface = null; this.planetRoot = null; this.scene.fog = null; this.stars.visible = true; this.collision.ground = null;
+    if (this.farContent) {
+      this.farScene.remove(this.farContent);
+      this.farContent.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && !o.material.userData.shared) { for (const k of ['map', 'emissiveMap', 'normalMap']) if (o.material[k]) o.material[k].dispose(); o.material.dispose(); } });
+      this.farContent = null; this.farBodies = []; this.starBody = null;
+    }
     if (!this.content) return;
     this.scene.remove(this.content);
     const seen = new Set();
@@ -263,6 +322,7 @@ export class SectorWorld {
    */
   loadSurface(p, opts = {}) {
     this.unload();
+    this.farNear = 5; this.farFar = 4e7;
     const def = this.def, seed = hashName(p.name), R = mulberry32(seed ^ 0xabc);
     const prof = surfaceProfile(p);
     const content = new THREE.Group(); content.name = 'surface:' + p.name; this.content = content;
@@ -292,6 +352,7 @@ export class SectorWorld {
     let sky;
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envScene = this.atmo.envScene();
+    this.scene.add(this.stars); this.stars.scale.setScalar(1); this.farScene.background = null;
     if (envScene) {
       this.scene.background = new THREE.Color(prof.haze); this.skyTex = null; this.stars.visible = false;
       this.envRT = pmrem.fromScene(envScene, 0.02, 0.1, 1000);
@@ -384,6 +445,32 @@ export class SectorWorld {
       }
     }
   }
+  /** Star direction, lighting and far-pass placement for true-scale bodies. */
+  updateFar(cam) {
+    const LIM = 2e7;
+    // star at the system origin
+    _v.copy(this.O).negate();                                   // star in scene coordinates
+    SUN_DIR.copy(_v).sub(cam.position).normalize();
+    if (!Q.shadows) this.sun.position.copy(SUN_DIR).multiplyScalar(1000);
+    this.fill.position.copy(SUN_DIR).multiplyScalar(-1000).setY(-300);
+    this.farSun.position.copy(SUN_DIR).multiplyScalar(1000); this.farSun.target.position.set(0, 0, 0);
+    let nearest = Infinity;
+    const place = (obj, sys, r) => {
+      _v2.copy(sys).sub(this.O).sub(cam.position);               // relative to the camera (double precision)
+      const D = _v2.length(); nearest = Math.min(nearest, D - r);
+      if (D > LIM) { const k = LIM / D; obj.position.copy(cam.position).addScaledVector(_v2, k); obj.scale.setScalar(k); }
+      else { obj.position.copy(cam.position).add(_v2); obj.scale.setScalar(1); }
+      return obj.scale.x;
+    };
+    _sys.set(0, 0, 0);
+    const k = place(this.starBody, _sys, this.starR); this.starBody.scale.multiplyScalar(this.starR);
+    this.sunCore.position.copy(this.starBody.position); this.sunHalo.position.copy(this.starBody.position);
+    this.sunCore.scale.setScalar(this.starR * k * 5); this.sunHalo.scale.setScalar(this.starR * k * 22);
+    for (const b of this.farBodies) place(b.group, b.sys, b.radius);
+    // depth range of the far pass hugs whatever is nearest
+    this.farNear = Math.min(1e6, Math.max(2, nearest * 0.5)); this.farFar = LIM * 1.5;
+    this.stars.scale.setScalar(Math.max(1, (this.farNear * 2) / 60000));
+  }
   setPixelRatio(pr) { this.starMat.uniforms.uPR.value = pr; this.dustUniforms.uPR.value = pr; }
   update(dt, cam, shipVel, cruising = false) {
     this.t += dt;
@@ -395,8 +482,10 @@ export class SectorWorld {
       this.starMat.uniforms.uDip.value = -Math.sqrt(2 * Math.max(0, cam.position.y) / this.terrain.R);
     } else { this.starMat.uniforms.uAlpha.value = 1; this.starMat.uniforms.uDip.value = this.terrain ? -Math.sqrt(2 * Math.max(0, cam.position.y) / this.terrain.R) : -2; }
     this.stars.position.copy(cam.position);
-    this.sunCore.position.copy(cam.position).addScaledVector(SUN_DIR, 70000);
-    this.sunHalo.position.copy(this.sunCore.position);
+    if (this.terrain) {
+      this.sunCore.position.copy(cam.position).addScaledVector(SUN_DIR, 70000); this.sunHalo.position.copy(this.sunCore.position);
+      this.sunCore.scale.setScalar(9000); this.sunHalo.scale.setScalar(42000);
+    } else if (this.def) this.updateFar(cam);
     for (const u of this.updaters) u(dt, this.t);
     updateGateShaders(this.t);
     for (const field of this.fields) for (const { mesh, data } of field) {
@@ -413,4 +502,4 @@ export class SectorWorld {
     this.dustUniforms.uDot.value = cruising ? 0 : 0.55;
   }
 }
-const _m = new THREE.Matrix4();
+const _m = new THREE.Matrix4(), _sys = new THREE.Vector3();

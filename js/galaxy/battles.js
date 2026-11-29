@@ -75,4 +75,6 @@ export class BattleManager {
     const A = this.active; if (!A) return null;
     return { pos: A.center, name: `⚔ BATTLE · ${POWERS[A.front.a].short} vs ${POWERS[A.front.d].short}`, cls: 'enc', offscreen: true };
   }
+  /** Space floating origin shift. */
+  shift(delta) { if (this.active && this.active.center) this.active.center.sub(delta); }
 }

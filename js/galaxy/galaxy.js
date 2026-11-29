@@ -107,7 +107,7 @@ function planetDefs(sys, R) {
 }
 
 /** Can ships descend to this planet's surface? Gas giants and big ice giants have no surface to fight over. */
-export const landable = (p) => p.type === 'rock' || p.type === 'terran' || p.type === 'lava' || (p.type === 'ice' && p.radius <= 4500);
+export const landable = (p) => p.type === 'rock' || p.type === 'terran' || p.type === 'lava' || (p.type === 'ice' && (p.realKm ? p.realKm <= 9000 : p.radius <= 4500));
 const COLONY_SUFFIX = ['Landing', 'Colony', 'Haven', 'Point', 'Reach', 'Hold', 'Station', 'Settlement'];
 /**
  * Who has settled a planet, given the system owner. Deterministic per planet, so contracts and the map agree
@@ -153,11 +153,59 @@ function addGates(def, sys) {
   });
 }
 
+/* ---------------- true-scale layout ---------------- */
+/** World units per astronomical unit (1 u = 8 m). */
+export const AU = 1.496e8 * 125;
+const SOL_REAL = { Earth: [1.0, 6371], Mars: [1.524, 3390], Jupiter: [5.203, 69911], Saturn: [9.537, 58232], Neptune: [30.07, 24622] };
+/**
+ * Put a sector at real scale: the star at the origin with its true radius, every planet at a real (or
+ * plausible) orbital distance and radius, the inhabited "hub" in orbit around the main world (stations,
+ * belts and everything else from the compact layout keep their arrangement around it) and the jump gates
+ * out past the last planet, in the direction of the star they lead to.
+ */
+function realLayout(def, sys) {
+  const R = mulberry32(hashStr(def.id) ^ 0xa0a0), sol = sys.starId === 'sol';
+  const lum = sol ? 1 : Math.max(0.0005, sys.lum || 0.01), cls = specClass(sys.sp);
+  const starKm = sol ? 696000 : 696000 * Math.min(12, Math.max(0.12, Math.pow(lum, cls === 'M' ? 0.38 : cls === 'D' ? 0.01 : 0.25))) * (cls === 'D' ? 0.012 : 1);
+  def.starKm = Math.round(starKm); def.starR = Math.round(starKm * 125);
+  const minA = Math.max((starKm * 20) / 1.496e8, 0.015);
+  let maxA = 0;
+  def.planets.forEach((p, i) => {
+    const known = SOL_REAL[p.name];
+    let km, a;
+    if (known) [a, km] = known;
+    else {
+      const t = p.type, r = R();
+      km = t === 'gas' ? 45000 + r * 30000 : t === 'ice' ? (p.radius > 5000 ? 22000 + r * 5000 : 1500 + r * 3500) : t === 'terran' ? 5200 + r * 2400 : t === 'lava' ? 3000 + r * 4500 : 2000 + r * 4200;
+      a = Math.sqrt(lum) * 0.38 * Math.pow(1.75, i) * (t === 'gas' ? 2.6 : t === 'ice' && km > 9000 ? 4.5 : t === 'lava' ? 0.45 : 1) * (0.85 + R() * 0.3);
+      a = Math.max(a, minA * (1 + i));
+    }
+    const ang = R() * Math.PI * 2, inc = (R() - 0.5) * 0.06;
+    p.aAU = a; p.realKm = km; p.radius = Math.round(km * 125);
+    p.pos = [Math.cos(ang) * a * AU, Math.sin(inc) * a * AU, Math.sin(ang) * a * AU];
+    maxA = Math.max(maxA, a);
+  });
+  // hub: the settled / habitable world, else the first planet
+  const score = (p) => (p.settled ? 10 : 0) + (p.type === 'terran' ? 6 : p.type === 'rock' ? 4 : p.type === 'ice' && p.realKm < 9000 ? 3 : p.type === 'lava' ? 2 : 1);
+  const hub = def.planets.length ? def.planets.reduce((b, p) => (score(p) > score(b) ? p : b)) : null;
+  if (hub) {
+    const [x, y, z] = hub.pos, l = Math.hypot(x, z) || 1, a = Math.atan2(-z, -x) + 0.6;   // sunlit side of the hub world
+    const alt = hub.radius + 90000;
+    def.hub = [x + Math.cos(a) * alt, y + 2500, z + Math.sin(a) * alt]; def.hubPlanet = hub.name;
+  } else def.hub = [0.8 * AU, 0, 0];
+  def.gates.forEach((g, i) => {
+    const o = SYS[g.to], [dx, dy, dz] = gameDir(o.x - sys.x, o.y - sys.y, o.z - sys.z), r = Math.max(maxA * 1.25, 2.5) * AU * (1 + (i % 3) * 0.04);
+    g.pos = [dx * r, dy * r * 0.6, dz * r];
+  });
+  def.real = true;
+}
+
 export const SECTORS = {};
 for (const sys of SYSTEMS) {
   const hand = HANDCRAFTED[sys.id];
-  const def = hand ? { ...hand, star: sys.name, desc: `${hand.desc} · ${sys.name} system` } : generate(sys);
+  const def = hand ? { ...hand, planets: hand.planets.map((p) => ({ ...p })), star: sys.name, desc: `${hand.desc} · ${sys.name} system` } : generate(sys);
   addGates(def, sys);
+  realLayout(def, sys);
   SECTORS[sys.id] = def;
 }
 
@@ -184,7 +232,7 @@ export function refreshSector(def, politics) {
     if (cap) stations.push({ kind: 'shipyard', name: `${POWERS[owner].short} Prime Yards`, pos: [-2600, 250, -3300], dockable: true, faction: owner });
     stations.push({ kind: 'outpost', name: `${name} ${pirate ? 'Den' : 'Station'}`, pos: [3200, 300, 3000], dockable: true, faction: owner });
     const giant = def.planets.find((p) => p.type === 'gas');
-    if (giant && !pirate && R() < 0.6) stations.push({ kind: 'cloudCity', name: `${name} Aerostat`, pos: [giant.pos[0] * 0.55, giant.pos[1] + giant.radius * 0.6, giant.pos[2] * 0.55].map(Math.round), dockable: true, faction: owner });
+    if (giant && !pirate && R() < 0.6) stations.push({ kind: 'cloudCity', name: `${name} Aerostat`, near: giant.name, pos: [0, 0, 0], dockable: true, faction: owner });
   } else if (R() < 0.45) {
     stations.push({ kind: 'outpost', name: `${name} Free Port`, pos: [3200, 300, 3000], dockable: true, faction: 'civil' });
   }

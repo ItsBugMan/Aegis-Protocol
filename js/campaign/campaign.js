@@ -73,7 +73,7 @@ export class Campaign {
     const o = this.objective;
     if (!o || o.type !== 'assault') return;
     if (ctx.sector !== o.sector) { this.assault = null; return; }
-    const pos = _v.fromArray(o.pos);
+    const pos = ctx.world ? ctx.world.fromHub(o.pos, _v) : _v.fromArray(o.pos);
     if (!this.assault) {
       if (ctx.player.pos.distanceTo(pos) < 5500) {
         const ships = [];
@@ -102,7 +102,7 @@ export class Campaign {
       const p = o.station ? world.poi(o.station) : world.pois.find((q) => q.kind === 'station' && q.dockable);
       return p ? { id: p.id, name: p.name, pos: p.pos, kind: 'station', radius: p.radius, type: 'poi' } : null;
     }
-    if (o.type === 'assault') return { id: 'mission', name: o.name, pos: new THREE.Vector3().fromArray(o.pos), kind: 'mission', radius: 1500, type: 'mission' };
+    if (o.type === 'assault') return { id: 'mission', name: o.name, pos: world.fromHub ? world.fromHub(o.pos) : new THREE.Vector3().fromArray(o.pos), kind: 'mission', radius: 1500, type: 'mission' };
     return null;
   }
 }

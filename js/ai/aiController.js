@@ -42,6 +42,7 @@ export class AIController {
     if (!wp) return this.cmd;
     const d = this.steerTo(wp, 1);
     const cr = this.ship.cruise, off = Math.abs(this.cmd.yaw) / 2.2;   // heading error (rad)
+    cr.target = wp;
     if (d > 5000 && cr.state === 'off' && off < 0.25 && !(this.combat.world && this.combat.world.terrain) && this.ship.physics.speed > 20) cr.toggle(this.combat);   // long legs on the cruise drive
     else if (cr.engaged && (d < 2200 + cr.speed * 1.5 || off > 0.6)) cr.drop('arrive');
     if (d < (this.arriveRadius || 600)) { this.wpIndex = (this.wpIndex || 0) + 1; if (this.onArrive) this.onArrive(this); }

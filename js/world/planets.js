@@ -245,6 +245,26 @@ function rings(radius, R, tint) {
   return ring;
 }
 
+/**
+ * Procedural close-range detail for true-scale planets: a 3D noise field over the sphere modulates albedo
+ * and relief so terrain stays crisp from low orbit, far beyond what any texture could resolve.
+ */
+function surfaceDetail(mat, type) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vPObj;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPObj = normalize(position);');
+    sh.fragmentShader = `varying vec3 vPObj;
+      float dH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float dN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(dH(i), dH(i + vec3(1,0,0)), f.x), mix(dH(i + vec3(0,1,0)), dH(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(dH(i + vec3(0,0,1)), dH(i + vec3(1,0,1)), f.x), mix(dH(i + vec3(0,1,1)), dH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+      float dF(vec3 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 7; i++) { s += a * dN(p); p *= 2.07; a *= 0.5; } return s; }
+      ` + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        float dd = dF(vPObj * 90.0) - 0.5, dm = dF(vPObj * 1400.0 + 7.0) - 0.5;
+        diffuseColor.rgb *= 1.0 + dd * ${type === 'terran' ? '0.35' : '0.55'} + dm * 0.25;`);
+  };
+  mat.customProgramCacheKey = () => 'planet-detail-' + type;
+}
+
 /** Build a planet group from a sector planet definition. Returns { group, body }. */
 export function buildPlanet(def, R, sunDir) {
   const group = new THREE.Group(); group.position.fromArray(def.pos);
@@ -264,7 +284,8 @@ export function buildPlanet(def, R, sunDir) {
     tex.anisotropy = 8;
     mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0 });
   }
-  const seg = def.radius > 4000 ? 96 : 64;
+  const seg = def.type === 'gas' ? 160 : 224;     // true-scale worlds fill the view from low orbit
+  if (def.type !== 'gas') surfaceDetail(mat, def.type);
   const body = new THREE.Mesh(new THREE.SphereGeometry(def.radius, seg, Math.round(seg * 0.66)), mat);
   body.rotation.z = 0.25 * (R() - 0.3);
   group.add(body);

@@ -172,7 +172,7 @@ function clipVertex(heightExpr, withNormal) {
     vec3 pa = cmPoint(wxz + vec2(eps, 0.0), h1, q1), pb = cmPoint(wxz + vec2(0.0, eps), h2, q2);
     vec3 cmNormal = normalize(cross(pb - cmPos, pa - cmPos));` : `vec3 cmNormal = normalize(cmPos + vec3(0.0, uR, 0.0));`}`;
 }
-function clipPars(heightBody) {
+function clipPars(heightBody, sea = false) {
   return `
     attribute float aLevel;
     varying vec2 vCmXZ; varying float vLvl;
@@ -191,7 +191,7 @@ function clipPars(heightBody) {
       float r2 = dot(xz, xz), len = sqrt(r2 + uR * uR);
       vec3 dl = vec3(xz.x, uR, xz.y) / len;
       P = uF * dl * uR;
-      h = ${heightBody.includes('return uSea') ? 'uSea' : 'max(groundH(P), uSea)'};
+      h = ${sea ? 'uSea' : 'max(groundH(P), uSea - 600.0)'};   // the ground keeps its seabed under the water (no shared surface to flicker)
       float A = uR + h;
       float y = h - r2 / (A + sqrt(max(A * A - r2, 0.0)));
       return vec3(xz.x * A / len, y, xz.y * A / len);
@@ -367,13 +367,14 @@ export class PlanetTerrain {
       this.waterN = waterNormals();
       mat = k === 'ice'
         ? new THREE.MeshStandardMaterial({ color: 0xbcd8ec, roughness: 0.12, metalness: 0.05, normalMap: this.waterN, normalScale: new THREE.Vector2(0.15, 0.15) })
-        : new THREE.MeshStandardMaterial({ color: 0x0d3150, roughness: 0.04, metalness: 0.15, transparent: true, opacity: 0.9, normalMap: this.waterN, normalScale: new THREE.Vector2(0.45, 0.45), envMapIntensity: 1.6 });
+        : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.04, metalness: 0.12, transparent: true, opacity: 1, depthWrite: false, normalMap: this.waterN, normalScale: new THREE.Vector2(0.45, 0.45), envMapIntensity: 1.6 });
     }
-    const body = 'return uSea;', tile = k === 'lava' ? 60.0 : 40.0;
+    const body = GLSL_BASE[k] || GLSL_BASE.rock, tile = k === 'lava' ? 60.0 : 40.0, ocean = k !== 'lava' && k !== 'ice';
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.uniforms);
-      sh.vertexShader = clipPars(body) + '\n' + sh.vertexShader
+      Object.assign(sh.uniforms, this.uniforms, { uTimeW: ATMO.time });
+      sh.vertexShader = clipPars(body, true) + '\nvarying float vSeaDepth;\n' + sh.vertexShader
         .replace('#include <uv_vertex>', `#include <uv_vertex>\n${clipVertex(body, false)}
+          vSeaDepth = uSea - groundH(cmP);
           #ifdef USE_NORMALMAP
             vNormalMapUv = (normalMapTransform * vec3(wxz / ${tile.toFixed(1)}, 1.0)).xy;
           #endif
@@ -382,7 +383,21 @@ export class PlanetTerrain {
           #endif`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = cmNormal;')
         .replace('#include <begin_vertex>', 'vec3 transformed = cmPos;');
-      sh.fragmentShader = trimFragment(sh.fragmentShader);
+      let fs = trimFragment(sh.fragmentShader);
+      if (ocean) fs = `uniform float uTimeW; varying float vSeaDepth;\n${GLSL_NOISE}\n` + fs
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          // depth-tinted water: clear turquoise shallows over the seabed, deep blue offshore, surf on every shore
+          float dep = max(vSeaDepth, 0.0);
+          diffuseColor.rgb = mix(vec3(0.04, 0.36, 0.40), vec3(0.02, 0.10, 0.22), smoothstep(0.0, 320.0, dep));
+          diffuseColor.a = mix(0.42, 0.95, smoothstep(0.0, 170.0, dep));
+          float sn = aFbm(vCmXZ / 55.0 + vec2(uTimeW * 0.04, -uTimeW * 0.03), 3);
+          float band = sin(dep * 0.32 - uTimeW * 1.7 + sn * 7.0) * 0.5 + 0.5;
+          float foam = smoothstep(16.0, 0.0, dep) * (0.55 + 0.45 * band) + smoothstep(48.0, 8.0, dep) * pow(band, 6.0) * 0.55;
+          foam = clamp(foam * smoothstep(0.25, 0.6, sn + 0.3), 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.97), foam);
+          diffuseColor.a = max(diffuseColor.a, foam);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n          roughnessFactor = mix(roughnessFactor, 0.75, foam);');
+      sh.fragmentShader = fs;
     };
     mat.customProgramCacheKey = () => `planet-sea-${k}`;
     return applyAtmo(mat);
@@ -400,7 +415,7 @@ const TRIM = `
     if (lv > 0.5) {
       float sI = uS0 * exp2(lv - 1.0);
       vec2 dI = abs(vCmXZ - floor(uCam / (2.0 * sI)) * 2.0 * sI);
-      if (max(dI.x, dI.y) < uN * 0.5 * sI) discard;
+      if (max(dI.x, dI.y) < (uN * 0.5 - 0.25) * sI) discard;   // a quarter-cell lip under the finer ring hides rasterisation hairlines
     }
   }`;
 const trimFragment = (fs) => TRIM_PARS + fs.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + TRIM);

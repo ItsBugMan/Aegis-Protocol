@@ -191,7 +191,7 @@ export class SectorWorld {
     this.starR = def.starR || 8.7e7;
     this.starBody = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(def.sun.glow).multiplyScalar(6) }));
     far.add(this.starBody);
-    this.pois = []; this.rocks = []; this.fields = []; this.updaters = []; this.farBodies = [];
+    this.pois = []; this.rocks = []; this.fields = []; this.updaters = []; this.farBodies = []; this.occludable = [];
     this.collision.clear();
     const poi = (o, sys) => { o.sys = sys.clone(); o.pos = sys.clone().sub(this.O); this.pois.push(o); return o; };
     // planets (far pass, true size, true orbital distance)
@@ -209,7 +209,7 @@ export class SectorWorld {
     const rockCols = id === 'cinder' ? [0x4a3f38, 0x3a3330, 0x5a4636] : id === 'halcyon' ? [0x8a929a, 0x707880, 0x9aa4ae] : [0x6e655c, 0x5a5550, 0x7a6a58];
     for (const f of def.fields) {
       const center = hubPt(f.center), per = Math.ceil(f.count / 3);
-      const fg = new THREE.Group(); fg.position.copy(center); content.add(fg);
+      const fg = new THREE.Group(); fg.position.copy(center); content.add(fg); this.occludable.push({ obj: fg, r: f.radius });
       const data3 = [];
       this.rockGeos.forEach((geo, vi) => {
         const mat = new THREE.MeshStandardMaterial({ color: rockCols[vi], roughness: 0.95, metalness: 0.05, flatShading: true });
@@ -241,7 +241,7 @@ export class SectorWorld {
         const gp = new THREE.Vector3().fromArray(g.pos), out = gp.clone().negate().normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.5 + (st.name.length % 5) * 0.2);
         sys = gp.addScaledVector(out, g.radius * 1.06).add(new THREE.Vector3().fromArray(st.pos).multiplyScalar(0.3));
       } else sys = hubPt(st.pos);
-      b.group.position.copy(sys); content.add(b.group);
+      b.group.position.copy(sys); content.add(b.group); this.occludable.push({ obj: b.group, r: b.radius });
       if (b.update) this.updaters.push(b.update);
       for (const c of b.colliders || []) this.collision.addBody(c.obj, c.spheres);
       poi({ id: 'station:' + st.name, kind: 'station', name: st.name.toUpperCase(), radius: b.radius, dockable: st.dockable, station: st, faction: st.faction }, sys);
@@ -253,7 +253,7 @@ export class SectorWorld {
       const sys = new THREE.Vector3().fromArray(gd.pos);
       gate.group.position.copy(sys);
       gate.group.rotation.set(0, Math.atan2(-sys.x, -sys.z), 0);
-      content.add(gate.group);
+      content.add(gate.group); this.occludable.push({ obj: gate.group, r: gate.radius });
       for (const c of gate.colliders || []) this.collision.addBody(c.obj, c.spheres);
       const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(gate.group.quaternion); // points toward the star
       poi({ id: 'gate:' + gd.to, kind: 'gate', name: `GATE → ${dest.name.toUpperCase()}`, radius: gate.radius, to: gd.to, normal }, sys);
@@ -261,6 +261,25 @@ export class SectorWorld {
     this.scene.add(content); this.farScene.add(far);
     content.updateMatrixWorld(true);
     return def;
+  }
+  /**
+   * Is the scene point `p` (with radius r) hidden behind a planet or the star, seen from `eye`? Planets and stars
+   * render in their own pass, so anything in the main pass has to be culled against them explicitly.
+   */
+  occluded(eye, p, r = 0) {
+    if (this.terrain || !this.def) return false;
+    _oa.subVectors(p, eye); const L = _oa.length(); if (L < 1) return false; _oa.divideScalar(L);
+    const test = (c, R) => {
+      _ob.subVectors(c, eye); const t = _ob.dot(_oa); if (t <= 0 || t - R > L) return false;   // body behind the eye or past the target
+      const d2 = _ob.lengthSq() - t * t; if (d2 > (R - r) * (R - r)) return false;             // ray misses (allow the object's own size at the limb)
+      return t - Math.sqrt(Math.max(0, R * R - d2)) < L - r;                                    // body surface comes before the target
+    };
+    for (const q of this.pois) if (q.kind === 'planet' && test(q.pos, q.radius)) return true;
+    return test(_oc.copy(this.O).negate(), this.starR);
+  }
+  /** Hide stations, gates and belts that are behind a planet. */
+  cullOccluded(eye) {
+    for (const o of this.occludable) { o.obj.getWorldPosition(_od); o.obj.visible = !this.occluded(eye, _od, o.r); }
   }
   /** Scene position of a point given in hub-local coordinates (the compact layout around the main world). */
   fromHub(arr, out = new THREE.Vector3()) { return out.fromArray(arr).add(this.hub).sub(this.O); }
@@ -469,7 +488,7 @@ export class SectorWorld {
     for (const b of this.farBodies) place(b.group, b.sys, b.radius);
     // depth range of the far pass hugs whatever is nearest
     this.farNear = Math.min(1e6, Math.max(2, nearest * 0.5)); this.farFar = LIM * 1.5;
-    this.stars.scale.setScalar(Math.max(1, (this.farNear * 2) / 60000));
+    this.stars.scale.setScalar((this.farFar * 0.9) / 60000);      // star field sits behind every planet and the sun
   }
   setPixelRatio(pr) { this.starMat.uniforms.uPR.value = pr; this.dustUniforms.uPR.value = pr; }
   update(dt, cam, shipVel, cruising = false) {
@@ -502,4 +521,4 @@ export class SectorWorld {
     this.dustUniforms.uDot.value = cruising ? 0 : 0.55;
   }
 }
-const _m = new THREE.Matrix4(), _sys = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _sys = new THREE.Vector3(), _oa = new THREE.Vector3(), _ob = new THREE.Vector3(), _oc = new THREE.Vector3(), _od = new THREE.Vector3();

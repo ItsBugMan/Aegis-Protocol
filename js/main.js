@@ -920,6 +920,9 @@ function frame() {
   world.focusShadows(rig.focus, Math.max(320, player.bp.length * 2.2));
   G.hitFx = Math.max(0, G.hitFx - dt * 3); pipeline.setHit(G.hitFx);
   fpsWatch(dt);
+  // planets render in a separate pass, so cull main-pass objects (and their markers) that sit behind one
+  world.cullOccluded(camera.position);
+  for (const s of combat.ships) if (s.alive && s !== player && !s.cloakVisual) s.model.root.visible = !world.occluded(camera.position, s.pos, s.boundR);
   markerList.length = 0;
   for (const poi of world.pois) {
     if (poi.kind !== 'station' && poi.kind !== 'gate' && poi.kind !== 'city') continue;
@@ -939,6 +942,10 @@ function frame() {
     if (!hostile && s.side !== 'player' && s.pos.distanceTo(player.pos) > 6000 && !s.battle) continue;
     if (!hostile && s.pos.distanceTo(player.pos) > 6000) continue;
     markerList.push({ pos: s.pos, name: s.elite ? s.name : hostile ? s.bp.short : s.name, cls: hostile ? 'tgt' : s.side === 'player' || (politics.player.f && s.side === politics.player.f) ? 'ally' : 'neu', offscreen: hostile, lock: s === G.lock, ship: s });
+  }
+  for (let i = markerList.length - 1; i >= 0; i--) {
+    const m = markerList[i];
+    if (!m.nav && !m.lock && world.occluded(camera.position, m.pos, m.ship ? m.ship.boundR : 0)) markerList.splice(i, 1);
   }
   hud.updateMarkers(camera, markerList);
   hud.updateLead(camera, G.lead, !!G.lock && player.alive && !player.cruise.engaged);

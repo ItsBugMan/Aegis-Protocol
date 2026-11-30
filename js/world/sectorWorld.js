@@ -518,7 +518,7 @@ export class SectorWorld {
     const sp = shipVel.length();
     this.dustUniforms.uStreak.value.copy(shipVel).multiplyScalar(cruising ? Math.min(0.45, 500 / Math.max(sp, 1)) : 0.45);
     this.dustUniforms.uAlpha.value = cruising ? 0.9 : clamp((sp - 8) / 60, 0, 0.6);
-    this.dustUniforms.uDot.value = cruising ? 0 : 0.55;
+    this.dustUniforms.uDot.value = cruising ? 0 : clamp(0.08 + sp / 300, 0.08, 0.45);   // faint at rest (reads as stars over planets otherwise), clearer as you move
   }
 }
 const _m = new THREE.Matrix4(), _sys = new THREE.Vector3(), _oa = new THREE.Vector3(), _ob = new THREE.Vector3(), _oc = new THREE.Vector3(), _od = new THREE.Vector3();

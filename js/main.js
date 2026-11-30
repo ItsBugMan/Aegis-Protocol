@@ -37,6 +37,7 @@ import { Drydock, loadoutFor } from './ui/drydock.js';
 import { Campaign } from './campaign/campaign.js';
 import { WingmanManager, ORDER_NAME } from './combat/wingmen.js';
 import { HULL_PRICES } from './config/economy.js';
+import { fmtDist } from './ui/hud.js';
 
 /* ---------------- renderer / scene ---------------- */
 const canvas = document.getElementById('c');
@@ -186,6 +187,46 @@ G.campaign = new Campaign(save, {
 function checkSectorObjective() { if (G.mode === 'open') G.campaign.event('sector', { sector: world.def.id }); }
 /** Point NAV at the current objective unless the player already chose a course. */
 function autoTrack() { if (G.mode === 'open' && !G.nav && !G.route) { const t = G.campaign.target(world); if (t) G.nav = t; } }
+/** After arriving far out at a gate with nothing to steer for, set a course to the system's main station. */
+function courseToHub() {
+  if (G.mode !== 'open' || G.nav || G.route || world.terrain) return;
+  const st = world.pois.filter((p) => p.kind === 'station' && p.dockable).sort((a, b) => (a.station.kind === 'cloudCity') - (b.station.kind === 'cloudCity'))[0];
+  if (!st || st.pos.distanceTo(G.player.pos) < 5e5) return;
+  G.nav = resolveNav({ type: 'poi', id: st.id });
+  setTimeout(() => { if (G.nav && G.nav.id === st.id) hud.toast(`COURSE SET · ${st.name} · ${fmtDist(st.pos.distanceTo(G.player.pos) * GAME.metersPerUnit)} · ENGAGE CRUISE`, 3.5); }, 4500);
+}
+/**
+ * Travel time to a point: normal flight for short hops, otherwise a supercruise flight simulated along the
+ * straight line with the real speed law (exponential build-up, capped by nearby bodies and the approach).
+ */
+function travelEta(target, radius = 0, kind = null, id = null) {
+  const p = G.player, cr = p.cruise;
+  const d0 = p.pos.distanceTo(target) - radius;
+  if (d0 <= 0) return 0;
+  const flight = d0 / Math.max(p.physics.speed, p.bp.flight.maxSpeed * 0.8);
+  if (world.terrain || d0 < 15000) return flight;
+  // fly it the way the autopilot does: aim round any planet in the way, re-planning as the line clears
+  let v = cr.state === 'on' ? cr.speed : Math.max(p.physics.speed, 50), t = cr.state === 'on' ? 0 : cr.state === 'spool' ? cr.t : 3;
+  const c = 2500 / 1.6, pos = _eta2.copy(p.pos), via = new THREE.Vector3(), dir = _eta;
+  const pid = kind === 'planet' ? id : null;
+  let aim = world.routeVia(pos, target, pid, via) || target;
+  for (let i = 0; i < 4000; i++) {
+    const left = pos.distanceTo(target) - radius;
+    const stop = kind === 'gate' ? GATE_CAPTURE : radius * 0.05 + 1200 + v * 0.8;
+    if (left <= Math.max(1500, stop)) break;
+    if (i % 10 === 0) aim = world.routeVia(pos, target, pid, via) || target;
+    const toAim = aim === target ? left : pos.distanceTo(aim);
+    const cap = Math.max(world.cruiseCap(pos, aim === target ? target : null), 300), dt = Math.min(0.05, Math.max(0.01, (toAim / Math.max(v, 1)) * 0.04));
+    const v1 = Math.min(cap, (v + c) * Math.exp(1.6 * dt) - c);
+    const step = Math.min(toAim, ((v + v1) / 2) * dt);
+    dir.copy(aim).sub(pos).normalize(); pos.addScaledVector(dir, step); t += dt; v = v1;
+  }
+  return cr.state === 'off' ? Math.min(flight, t + 2) : t + 1;   // flight-speed shortcut only applies before cruise is engaged
+}
+const _via = new THREE.Vector3();
+/** Gates grab ships cruising at them from this far out (≈240 km), so nobody has to thread a 2.5 km ring at light speed. */
+const GATE_CAPTURE = 30000;
+const _eta = new THREE.Vector3(), _eta2 = new THREE.Vector3();
 const drydock = new Drydock({
   save, player: () => G.player, credits: () => G.credits, wingmen: G.wingmen, campaign: G.campaign, persist: () => persist(),
   spend: (n) => { if (G.credits < n) return false; G.credits -= n; return true; },
@@ -512,6 +553,7 @@ function updateJump(dt) {
     world.load(J.to);
     loadSector(J.to, world.gateTo(J.from));
     checkSectorObjective();
+    courseToHub();
     persist();
   }
   if (J.t > 1.3) {
@@ -616,7 +658,7 @@ function startRun(bpId, mode = selectedMode) {
     loadSector(sector, dockSector ? world.poi(save.dock.id) : null);
     checkSectorObjective(); autoTrack();
     persist();
-    if (!G.campaign.done) setTimeout(() => { if (state === 'play') hud.banner(`MISSION · ${G.campaign.mission.title.toUpperCase()}`, G.campaign.objective.text.toUpperCase(), 3.5); }, 4200);
+    if (!G.campaign.done) setTimeout(() => { if (state === 'play' && G.campaign.mission && G.campaign.objective) hud.banner(`MISSION · ${G.campaign.mission.title.toUpperCase()}`, G.campaign.objective.text.toUpperCase(), 3.5); }, 4200);
   }
   gameover.style.display = 'none'; overlay.style.display = 'none'; state = 'play';
   hud.toast(`${G.player.name} · ${G.player.bp.className.toUpperCase()} READY`, 2);
@@ -733,15 +775,16 @@ function openWorldFlight(dt, cmd) {
   if (G.nav) G.nav = resolveNav(G.nav);
   if (cr.state === 'on' || cr.state === 'spool') {
     cr.climb = cmd.lift * Math.max(250, cr.speed * 0.5);            // climb authority scales with supercruise speed
+    const aim = G.nav ? world.routeVia(p.pos, G.nav.pos, G.nav.kind === 'planet' ? G.nav.id : null, _via) || G.nav.pos : null;
     if (G.nav && Math.abs(cmd.yaw) < 0.15) {
-      _d.subVectors(G.nav.pos, p.pos);
+      _d.subVectors(aim, p.pos);
       const err = wrapAngle(Math.atan2(-_d.x, -_d.z) - p.physics.yaw);
       cmd.yaw = clamp(-err * 2.5, -1, 1);
       const hd = Math.hypot(_d.x, _d.z) || 1, lim = Math.max(350, cr.speed * 0.9);
       cr.climb = clamp((_d.y / hd) * cr.speed + _d.y * 0.6, -lim, lim);   // aim the flight path at the target in 3D
       G.autopilot = true;
     }
-    cr.target = G.nav ? G.nav.pos : null;
+    cr.target = aim === G.nav?.pos ? aim : null;      // only brake for the destination itself, not a limb waypoint
     if (cr.state === 'on' && G.nav && G.nav.kind !== 'gate') {
       const stop = G.nav.radius * (G.nav.kind === 'planet' ? 1.05 : 1) + 1200 + p.physics.speed * 0.8;
       if (p.pos.distanceTo(G.nav.pos) < stop) cr.drop('arrived');
@@ -753,7 +796,13 @@ function openWorldFlight(dt, cmd) {
     return;
   }
   for (const poi of world.pois) {
-    if (poi.kind === 'gate' && p.pos.distanceTo(poi.pos) < poi.radius * 0.8) { startJump(poi.to); return; }
+    if (poi.kind !== 'gate') continue;
+    const gd = p.pos.distanceTo(poi.pos);
+    // fly through the ring, or (on course for this gate in cruise) get pulled in by its capture field
+    if (gd < poi.radius * 0.8 || (cr.engaged && G.nav && G.nav.id === poi.id && gd < GATE_CAPTURE)) {
+      if (gd >= poi.radius * 0.8) hud.toast('GATE CAPTURE FIELD · JUMPING', 1.5);
+      startJump(poi.to); return;
+    }
   }
 }
 
@@ -885,6 +934,8 @@ function step(dt) {
     updateAction(dt, raw);
   }
   G.incoming = combat.incomingMissiles(player, 2500);
+  G.etaT = (G.etaT || 0) - dt;
+  if (G.etaT <= 0) { G.etaT = 0.25; G.navEta = G.nav ? travelEta(G.nav.pos, G.nav.kind === 'planet' ? G.nav.radius : 0, G.nav.kind, G.nav.id) : null; }
   G.missionText = G.mode === 'open' ? (G.surface ? G.surface.director.text : contracts.ticker(world.def.id) || G.campaign.text()) : '';
   G.agl = world.terrain ? player.pos.y - world.groundAt(player.pos.x, player.pos.z) : null;
   G.wingText = G.mode === 'open' ? G.wingmen.statusText() : '';
@@ -969,7 +1020,7 @@ placePlayer(save.dock && save.dock.sector === world.def.id ? world.poi(save.dock
 buildClassPicker();
 window.__aegisBooted = true;
 window.__aegis = G;
-Object.assign(G, { descend, ascend, enterSurface: (p) => enterSurface(p, { instant: true }), enterSurfaceFlown: (p) => enterSurface(p), skipEntry: () => { if (G.entry) G.entry.t = G.entry.P.T - 0.01; }, leaveSurface, useModule, startRun, setNav, toggleCruise, cycleNav, startJump, dock, drydock, refit, plotRoute, galaxyTick: () => { politicsT = 99; galaxyTick(0); } });
+Object.assign(G, { courseToHub, descend, ascend, enterSurface: (p) => enterSurface(p, { instant: true }), enterSurfaceFlown: (p) => enterSurface(p), skipEntry: () => { if (G.entry) G.entry.t = G.entry.P.T - 0.01; }, leaveSurface, useModule, startRun, setNav, toggleCruise, cycleNav, startJump, dock, drydock, refit, plotRoute, galaxyTick: () => { politicsT = 99; galaxyTick(0); } });
 /** Test hook: advance the simulation without rendering. */
 window.__aegisSim = (seconds, dt = 1 / 30) => { for (let t = 0; t < seconds; t += dt) { step(dt); fx.update(dt); vfx.update(dt, camera, renderer); } };
 const engage = btn('engage');

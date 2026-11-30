@@ -248,8 +248,8 @@ export class HUD {
     // nav
     if (G.nav) {
       const d = player.pos.distanceTo(G.nav.pos), sp = Math.max(ph.speed, 1);
-      const eta = d / sp, etaTxt = eta > 5999 ? '—' : eta >= 60 ? `${Math.floor(eta / 60)}m${String(Math.round(eta % 60)).padStart(2, '0')}s` : `${Math.round(eta)}s`;
-      this.el.nav.textContent = `▸ ${G.nav.name} · ${fmtDist(d * mpu)} · ETA ${etaTxt}`;
+      const eta = G.navEta ?? d / sp, etaTxt = !isFinite(eta) || eta > 35999 ? '—' : eta >= 3600 ? `${Math.floor(eta / 3600)}h${String(Math.floor((eta % 3600) / 60)).padStart(2, '0')}m` : eta >= 60 ? `${Math.floor(eta / 60)}m${String(Math.round(eta % 60)).padStart(2, '0')}s` : `${Math.round(eta)}s`;
+      this.el.nav.textContent = `▸ ${G.nav.name} · ${fmtDist(d * mpu)} · ETA ${G.navEta != null && etaTxt !== '—' ? '~' : ''}${etaTxt}`;
     } else this.el.nav.textContent = G.mode === 'open' ? '▸ NO COURSE · OPEN MAP TO SET ONE' : '';
     this.el.guns.textContent = power.oc === 'wep' ? 'RAILGUN ONLINE' : `GUNS ${weapons.bearingCount}/${player.model.primary.length}${G.assisted ? ' · LEAD' : ''}`;
     this.el.msl.style.display = G.incoming > 0 ? 'block' : 'none';

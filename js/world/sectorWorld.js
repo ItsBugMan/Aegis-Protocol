@@ -277,6 +277,28 @@ export class SectorWorld {
     for (const q of this.pois) if (q.kind === 'planet' && test(q.pos, q.radius)) return true;
     return test(_oc.copy(this.O).negate(), this.starR);
   }
+  /**
+   * If a planet sits across the straight line from `from` to `to`, return a waypoint just over its limb
+   * (on the side the line already passes) so the flight path clears it; else null. `skipId` ignores the
+   * destination planet itself.
+   */
+  routeVia(from, to, skipId = null, out = new THREE.Vector3()) {
+    if (this.terrain || !this.def) return null;
+    let best = null, bestT = Infinity;
+    _oa.subVectors(to, from); const L = _oa.length(); if (L < 1) return null; _oa.divideScalar(L);
+    for (const q of this.pois) {
+      if (q.kind !== 'planet' || q.id === skipId) continue;
+      _ob.subVectors(q.pos, from); const t = _ob.dot(_oa);
+      if (t <= 0 || t >= L) continue;
+      const d2 = _ob.lengthSq() - t * t, clear = q.radius * 1.12;
+      if (d2 < clear * clear && t < bestT) { bestT = t; best = q; }
+    }
+    if (!best) return null;
+    // closest point of the line to the centre, pushed out past the limb
+    _oc.copy(from).addScaledVector(_oa, bestT).sub(best.pos);
+    if (_oc.lengthSq() < 1) _oc.set(-_oa.z, 0, _oa.x);                    // dead-centre: go round sideways
+    return out.copy(best.pos).addScaledVector(_oc.normalize(), best.radius * 1.8);   // wide enough that cruise isn't throttled by the planet
+  }
   /** Hide stations, gates and belts that are behind a planet. */
   cullOccluded(eye) {
     for (const o of this.occludable) { o.obj.getWorldPosition(_od); o.obj.visible = !this.occluded(eye, _od, o.r); }

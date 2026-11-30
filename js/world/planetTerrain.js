@@ -134,7 +134,9 @@ function clipmapGeometry() {
     for (let j = 0; j <= CELLS; j++) for (let i = 0; i <= CELLS; i++) { pos.push(i - H, 0, j - H); lvl.push(L); }
     for (let j = 0; j < CELLS; j++) for (let i = 0; i < CELLS; i++) {
       const gx = i - H, gz = j - H;
-      if (L > 0 && gx >= -Q4 + 1 && gx + 1 <= Q4 - 1 && gz >= -Q4 + 1 && gz + 1 <= Q4 - 1) continue;   // hole (one ring of overlap)
+      // cells always covered by the finer ring are left out; the band the finer ring may or may not cover
+      // (it snaps on a grid half as coarse) is trimmed exactly per pixel in the fragment shader
+      if (L > 0 && gx >= -Q4 + 1 && gx + 1 <= Q4 - 1 && gz >= -Q4 + 1 && gz + 1 <= Q4 - 1) continue;
       const a = base + j * row + i, b = a + 1, c = a + row, d = c + 1;
       idx.push(a, c, b, b, c, d);
     }
@@ -157,18 +159,23 @@ function clipVertex(heightExpr, withNormal) {
     vec2 snapC = floor(uCam / (2.0 * sL)) * 2.0 * sL;
     vec2 g = position.xz;
     vec2 wxz = snapC + g * sL;
-    float morphK = smoothstep(0.7, 0.93, max(abs(wxz.x - uCam.x), abs(wxz.y - uCam.y)) / (uN * 0.5 * sL));
+    // geomorph: odd vertices slide onto their even neighbours as they near this ring's edge, so the edge
+    // matches the next coarser ring vertex-for-vertex (no cracks, no overlap)
+    float morphK = smoothstep(0.72, 1.0, max(abs(g.x), abs(g.y)) / (uN * 0.5));
     g -= mod(g, 2.0) * morphK;
     wxz = snapC + g * sL;
     float cmH; vec3 cmP;
     vec3 cmPos = cmPoint(wxz, cmH, cmP);
+    vCmXZ = wxz; vLvl = aLevel;
     ${withNormal ? `float h1, h2; vec3 q1, q2;
-    vec3 pa = cmPoint(wxz + vec2(sL, 0.0), h1, q1), pb = cmPoint(wxz + vec2(0.0, sL), h2, q2);
+    float eps = sL * (1.0 + morphK);    // matches the coarser ring's sampling step at the seam: no lighting line
+    vec3 pa = cmPoint(wxz + vec2(eps, 0.0), h1, q1), pb = cmPoint(wxz + vec2(0.0, eps), h2, q2);
     vec3 cmNormal = normalize(cross(pb - cmPos, pa - cmPos));` : `vec3 cmNormal = normalize(cmPos + vec3(0.0, uR, 0.0));`}`;
 }
 function clipPars(heightBody) {
   return `
     attribute float aLevel;
+    varying vec2 vCmXZ; varying float vLvl;
     uniform vec2 uCam; uniform float uS0, uN, uR, uSea; uniform mat3 uF; uniform vec4 uSite; uniform float uSiteH;
     ${GLSL_HASH}
     float surfH(vec3 p) {
@@ -311,11 +318,12 @@ export class PlanetTerrain {
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = cmNormal;')
         .replace('#include <begin_vertex>', 'vec3 transformed = cmPos;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvTerrW = (modelMatrix * vec4(cmPos, 1.0)).xyz; vTerrN = cmNormal; vUp = normalize(cmPos + vec3(0.0, uR, 0.0));');
-      sh.fragmentShader = `uniform sampler2D tL0, tL1, tL2, tL3, tNF, tNR; uniform vec2 uSlope, uWind; uniform vec4 uRough; uniform float uHot, uCloudShadow, uTime, uCover;
+      sh.fragmentShader = TRIM_PARS + `uniform sampler2D tL0, tL1, tL2, tL3, tNF, tNR; uniform vec2 uSlope, uWind; uniform vec4 uRough; uniform float uHot, uCloudShadow, uTime, uCover;
         varying vec3 vTerrW; varying vec3 vTerrN; varying vec3 vUp;
         ${GLSL_NOISE}
         vec3 tri(sampler2D t, vec3 p, vec3 bw, float s) { return texture2D(t, p.zy / s).rgb * bw.x + texture2D(t, p.xz / s).rgb * bw.y + texture2D(t, p.xy / s).rgb * bw.z; }
         ` + sh.fragmentShader
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + TRIM)
         .replace('#include <map_fragment>', `
           vec3 wp = vTerrW, wn = normalize(vTerrN), up = normalize(vUp);
           vec3 bw = pow(abs(wn), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
@@ -374,6 +382,7 @@ export class PlanetTerrain {
           #endif`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = cmNormal;')
         .replace('#include <begin_vertex>', 'vec3 transformed = cmPos;');
+      sh.fragmentShader = trimFragment(sh.fragmentShader);
     };
     mat.customProgramCacheKey = () => `planet-sea-${k}`;
     return applyAtmo(mat);
@@ -383,6 +392,18 @@ export class PlanetTerrain {
     for (const m of [this.ground.material, this.water && this.water.material]) if (m) { if (m.normalMap) m.normalMap.dispose(); if (m.emissiveMap) m.emissiveMap.dispose(); m.dispose(); }
   }
 }
+/** Fragment code: drop pixels of a ring that lie inside the next finer ring's footprint (exact, per pixel). */
+const TRIM_PARS = `uniform vec2 uCam; uniform float uS0, uN; varying vec2 vCmXZ; varying float vLvl;\n`;
+const TRIM = `
+  {
+    float lv = floor(vLvl + 0.5);
+    if (lv > 0.5) {
+      float sI = uS0 * exp2(lv - 1.0);
+      vec2 dI = abs(vCmXZ - floor(uCam / (2.0 * sI)) * 2.0 * sI);
+      if (max(dI.x, dI.y) < uN * 0.5 * sI) discard;
+    }
+  }`;
+const trimFragment = (fs) => TRIM_PARS + fs.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + TRIM);
 const _p = new THREE.Vector3();
 const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 const SPLAT = {
